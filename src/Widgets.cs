@@ -433,6 +433,36 @@ namespace AutoShutdown
         }
     }
 
+    // ------------------------------------------------------------------ thanh chia nhiều phần (công suất theo bộ phận)
+    internal sealed class StackBar : DarkControl
+    {
+        public double[] Values = new double[0];
+        public Color[] Colors = new Color[0];
+
+        public StackBar() { Height = 10; }
+
+        protected override void Draw(Graphics g)
+        {
+            double total = 0;
+            foreach (double v in Values) total += Math.Max(0, v);
+            if (total <= 0) { Theme.FillRound(g, Theme.Track, Color.Empty, new RectangleF(0, 0, Width, Height), Height / 2f); return; }
+            using (GraphicsPath clip = Theme.Round(new RectangleF(0, 0, Width, Height), Height / 2f))
+            {
+                g.SetClip(clip);
+                float x = 0, gap = 2;
+                for (int i = 0; i < Values.Length; i++)
+                {
+                    float w = (float)(Width * Math.Max(0, Values[i]) / total);
+                    if (w <= 0) continue;
+                    using (SolidBrush b = new SolidBrush(Colors[i % Colors.Length]))
+                        g.FillRectangle(b, x, 0, Math.Max(1, w - (i < Values.Length - 1 ? gap : 0)), Height);
+                    x += w;
+                }
+                g.ResetClip();
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ icon đơn
     internal sealed class IconBox : DarkControl
     {

@@ -12,13 +12,23 @@ namespace AutoShutdown
     /// </summary>
     internal sealed class MainForm : Form
     {
-        public const int PageOverview = 0, PageSchedule = 1, PageSettings = 2, PageAdvanced = 3, PageLog = 4;
+        public const int PageOverview = 0, PageSchedule = 1, PageSettings = 2, PageAdvanced = 3, PageLog = 4, PageEnergy = 5;
         private const int W = 480, PageTop = 64, PageH = 620;
+        private static readonly int[] NavPages = { PageOverview, PageSchedule, PageEnergy, PageSettings };
+        private static readonly System.Globalization.CultureInfo Vi = new System.Globalization.CultureInfo("vi-VN");
+        private static readonly Color CMonitor = Theme.Hex("#5AA9FF"), CGpu = Theme.Accent, CCpu = Theme.Amber, CRest = Theme.Hex("#3A4552");
 
         private readonly TrayApp app;
         private readonly Timer refresh;
         private readonly Segmented nav;
-        private readonly Panel[] pages = new Panel[5];
+        private readonly Panel[] pages = new Panel[6];
+
+        // Điện năng
+        private Label lblWatts, lblWattsNote, lblMonW, lblGpuW, lblCpuW, lblRestW, lblGpuName;
+        private StackBar stack;
+        private Segmented segPeriod;
+        private Label tOnVal, tOnSub, tKwhVal, tKwhSub, tCostVal, tCostSub, lblSavedTitle, lblSavedSub;
+        private Stepper stPrice, stMonitor;
         private bool loading;          // đang nạp giá trị vào control -> không lưu ngược
         public bool ReallyClose;
 
@@ -64,14 +74,14 @@ namespace AutoShutdown
             ClientSize = new Size(W, PageTop + PageH);
 
             nav = new Segmented();
-            nav.Items = new[] { "Tổng quan", "Hẹn giờ", "Cài đặt" };
+            nav.Items = new[] { "Tổng quan", "Hẹn giờ", "Điện năng", "Cài đặt" };
             nav.TrackFill = Color.Empty;
             nav.SelFill = Theme.Line;
             nav.Pad = 0;
             nav.Radius = 9;
             nav.BackColor = Theme.Bg;
             nav.SetBounds(16, 12, W - 32, 42);
-            nav.SelectedChanged += delegate { ShowPage(nav.SelectedIndex); };
+            nav.SelectedChanged += delegate { ShowPage(NavPages[nav.SelectedIndex]); };
             Controls.Add(nav);
 
             for (int i = 0; i < pages.Length; i++)
@@ -88,6 +98,7 @@ namespace AutoShutdown
             BuildSettings(pages[PageSettings]);
             BuildAdvanced(pages[PageAdvanced]);
             BuildLog(pages[PageLog]);
+            BuildEnergy(pages[PageEnergy]);
 
             refresh = new Timer();
             refresh.Interval = 500;
@@ -384,7 +395,146 @@ namespace AutoShutdown
             stWarn.Format = delegate(int v) { return v + " giây"; };
             stWarn.ValueChanged += delegate { if (!loading) { app.CurrentSettings.WarningSeconds = stWarn.Value; app.SaveSettings(); } };
 
-            AddLabel(p, "Hẹn giờ tắt máy không bị ảnh hưởng bởi các tùy chọn này.", Theme.F(13), Theme.Muted, 20, 466, W - 40, 20);
+            // Điện năng: giá điện + công suất màn hình
+            CardPanel card2 = AddCard(p, 20, 462, cw, 128);
+            card2.Separators.Add(64);
+            AddLabel(card2, "Giá điện", Theme.F(15), Theme.Text, 16, 21, 200, 22);
+            stPrice = AddStepper(card2, cw - 16 - 180, 14, 180);
+            stPrice.Min = 500; stPrice.Max = 10000; stPrice.Step = 100;
+            stPrice.Format = delegate(int v) { return v.ToString("N0", Vi) + " đ/kWh"; };
+            stPrice.ValueChanged += delegate { if (!loading) { app.CurrentSettings.ElectricityPrice = stPrice.Value; app.SaveSettings(); } };
+            AddLabel(card2, "Công suất màn hình", Theme.F(15), Theme.Text, 16, 85, 200, 22);
+            stMonitor = AddStepper(card2, cw - 16 - 150, 78, 150);
+            stMonitor.Min = 0; stMonitor.Max = 300; stMonitor.Step = 1;
+            stMonitor.Format = delegate(int v) { return v + " W"; };
+            stMonitor.ValueChanged += delegate { if (!loading) { app.CurrentSettings.MonitorWatts = stMonitor.Value; app.SaveSettings(); } };
+
+            AddLabel(p, "Hẹn giờ tắt máy không bị ảnh hưởng bởi các tùy chọn trên.", Theme.F(13), Theme.Muted, 20, 598, W - 40, 20);
+        }
+
+        private Label Legend(CardPanel card, Color c, string name, int x, int y, out Label value)
+        {
+            Panel dot = new Panel();
+            dot.BackColor = c;
+            dot.SetBounds(x, y + 6, 8, 8);
+            card.Controls.Add(dot);
+            Label n = AddLabel(card, name, Theme.F(13), Theme.Text2, x + 16, y, 130, 20);
+            value = AddLabel(card, "", Theme.Semi(13), Theme.Text, x + 140, y, 54, 20);
+            value.TextAlign = ContentAlignment.TopRight;
+            return n;
+        }
+
+        private CardPanel Tile(Panel p, int x, int w, string title, out Label val, out Label sub)
+        {
+            CardPanel t = AddCard(p, x, 272, w, 96);
+            t.Radius = 12;
+            AddLabel(t, title, Theme.F(12), Theme.Muted, 12, 14, w - 20, 18);
+            val = AddLabel(t, "", Theme.Bold(19), Theme.Text, 10, 36, w - 14, 28);
+            sub = AddLabel(t, "", Theme.F(12), Theme.Muted, 12, 68, w - 20, 18);
+            return t;
+        }
+
+        private void BuildEnergy(Panel p)
+        {
+            int cw = W - 40;
+            CardPanel hero = AddCard(p, 20, 18, cw, 186);
+            AddLabel(hero, "Công suất đang dùng", Theme.F(13), Theme.Muted, 18, 16, 200, 20);
+            lblWattsNote = AddLabel(hero, "cập nhật mỗi giây", Theme.F(12), Theme.Muted, cw - 18 - 200, 17, 200, 20);
+            lblWattsNote.TextAlign = ContentAlignment.TopRight;
+            lblWatts = AddLabel(hero, "", Theme.Bold(44), Theme.Text, 12, 38, cw - 30, 56);
+
+            stack = new StackBar();
+            stack.BackColor = Theme.Card;
+            stack.SetBounds(18, 100, cw - 36, 10);
+            stack.Colors = new[] { CMonitor, CGpu, CCpu, CRest };
+            hero.Controls.Add(stack);
+
+            int colW = (cw - 36 - 16) / 2;
+            Legend(hero, CMonitor, "Màn hình", 18, 124, out lblMonW);
+            lblGpuName = Legend(hero, CGpu, "Card đồ họa", 18 + colW + 16, 124, out lblGpuW);
+            Legend(hero, CCpu, "CPU", 18, 150, out lblCpuW);
+            Legend(hero, CRest, "Còn lại", 18 + colW + 16, 150, out lblRestW);
+            foreach (Label l in new[] { lblMonW, lblGpuW, lblCpuW, lblRestW }) l.Left = l.Left - 140 + colW - 54;
+
+            segPeriod = new Segmented();
+            segPeriod.Items = new[] { "Hôm nay", "Tuần này", "Tháng này" };
+            segPeriod.Font = Theme.F(13);
+            segPeriod.TrackFill = Theme.Card;
+            segPeriod.BackColor = Theme.Bg;
+            segPeriod.SetBounds(20, 216, cw, 44);
+            segPeriod.SelectedChanged += delegate { RefreshEnergy(); };
+            p.Controls.Add(segPeriod);
+
+            int tw = (cw - 20) / 3;
+            Tile(p, 20, tw, "Thời gian bật", out tOnVal, out tOnSub);
+            Tile(p, 30 + tw, tw, "Điện tiêu thụ", out tKwhVal, out tKwhSub);
+            Tile(p, 40 + tw * 2, tw, "Tiền điện", out tCostVal, out tCostSub);
+
+            CardPanel saved = AddCard(p, 20, 382, cw, 70);
+            saved.Fill = Theme.Blend(Theme.Accent, Theme.Bg, 0.08f);
+            saved.Border = Theme.Blend(Theme.Accent, Theme.Bg, 0.28f);
+            saved.BackColor = saved.Fill;
+            saved.Radius = 12;
+            IconBox bolt = new IconBox("bolt");
+            bolt.IconColor = Theme.Accent;
+            bolt.BackColor = saved.Fill;
+            bolt.Size = new Size(22, 22);
+            bolt.Location = new Point(18, 24);
+            saved.Controls.Add(bolt);
+            lblSavedTitle = AddLabel(saved, "", Theme.Semi(14), Theme.Text, 52, 14, cw - 66, 22);
+            lblSavedSub = AddLabel(saved, "", Theme.F(12), Theme.Hex("#8FD9B6"), 52, 38, cw - 66, 20);
+
+            Label note = AddLabel(p, "Số liệu là ước tính (sai lệch ±15–20%). Card đồ họa đo thật, phần còn lại tính theo tải CPU.",
+                Theme.F(12.5f), Theme.Muted, 20, 556, cw - 150, 40);
+            RoundButton edit = AddButton(p, "Sửa giá điện", null, W - 20 - 132, 558, 132, 36);
+            edit.Font = Theme.Semi(13);
+            edit.Radius = 8;
+            edit.Click += delegate { ShowPage(PageAdvanced); };
+        }
+
+        private static string Hm(double secs)
+        {
+            long s = (long)secs;
+            return (s / 3600) + "h" + ((s % 3600) / 60).ToString("00");
+        }
+
+        private void RefreshEnergy()
+        {
+            EnergyMeter m = app.Energy;
+            if (m == null) return;
+            Settings s = app.CurrentSettings;
+
+            lblWatts.Text = Math.Round(m.TotalWatts).ToString("0") + " W";
+            stack.Values = new[] { m.MonitorWatts, m.GpuWatts, m.CpuWatts, m.RestWatts };
+            stack.Invalidate();
+            lblMonW.Text = Math.Round(m.MonitorWatts) + " W";
+            lblGpuW.Text = Math.Round(m.GpuWatts) + " W";
+            lblCpuW.Text = Math.Round(m.CpuWatts) + " W";
+            lblRestW.Text = Math.Round(m.RestWatts) + " W";
+            lblGpuName.Text = m.GpuMeasured ? "Card đồ họa" : "Card (ước tính)";
+            lblWattsNote.Text = m.DisplayOn ? "cập nhật mỗi giây" : "màn hình đang tắt";
+
+            EnergyStats st = segPeriod.SelectedIndex == 0 ? m.Today() : (segPeriod.SelectedIndex == 1 ? m.ThisWeek() : m.ThisMonth());
+            double kwh = st.Wh / 1000.0;
+            tOnVal.Text = Hm(st.OnSeconds);
+            tOnSub.Text = "để không " + Hm(st.IdleSeconds);
+            tKwhVal.Text = kwh.ToString(kwh < 10 ? "N2" : "N1", Vi) + " kWh";
+            tKwhSub.Text = st.OnSeconds > 60 ? "TB " + Math.Round(st.Wh / (st.OnSeconds / 3600.0)) + " W" : "TB –";
+            tCostVal.Text = Math.Round(kwh * s.ElectricityPrice).ToString("N0", Vi) + " đ";
+            tCostSub.Text = s.ElectricityPrice.ToString("N0", Vi) + " đ/kWh";
+
+            string period = segPeriod.SelectedIndex == 0 ? "Hôm nay" : (segPeriod.SelectedIndex == 1 ? "Tuần này" : "Tháng này");
+            double savedKwh = st.SavedWh / 1000.0;
+            if (st.SavedSeconds > 0)
+            {
+                lblSavedTitle.Text = "Tiết kiệm nhờ tự tắt máy: " + Math.Round(savedKwh * s.ElectricityPrice).ToString("N0", Vi) + " đ";
+                lblSavedSub.Text = period + " máy được tắt sớm " + Hm(st.SavedSeconds) + " · ≈ " + savedKwh.ToString("N2", Vi) + " kWh";
+            }
+            else
+            {
+                lblSavedTitle.Text = "Tiết kiệm nhờ tự tắt máy: chưa có";
+                lblSavedSub.Text = "Sẽ được tính khi app tắt máy hoặc cho máy ngủ.";
+            }
         }
 
         private void BuildLog(Panel p)
@@ -426,7 +576,7 @@ namespace AutoShutdown
             if (index == PageLog) LoadLog();
             if (index == PageSchedule) LoadScheduleControls();
             for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == index;
-            nav.SelectedIndex = index >= PageSettings ? PageSettings : index;
+            nav.SelectedIndex = index == PageEnergy ? 2 : (index >= PageSettings ? 3 : index);
             RefreshStatus();
         }
 
@@ -446,6 +596,8 @@ namespace AutoShutdown
                 stTo.Value = s.ActiveToHour;
                 stFrom.Enabled = stTo.Enabled = s.UseActiveHours;
                 stWarn.Value = s.WarningSeconds;
+                stPrice.Value = s.ElectricityPrice;
+                stMonitor.Value = s.MonitorWatts;
             }
             finally { loading = false; }
         }
@@ -536,6 +688,8 @@ namespace AutoShutdown
             }
             bannerOverview.Visible = bannerSchedule.Visible = bannerText != null;
             if (bannerText != null) lblBannerOverview.Text = lblBannerSchedule.Text = bannerText;
+
+            if (pages[PageEnergy].Visible) RefreshEnergy();
         }
 
         private static string HumanSpan(long secs)

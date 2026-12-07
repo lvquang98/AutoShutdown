@@ -22,6 +22,9 @@ namespace AutoShutdown
         public bool ScheduleDaily = false;           // hẹn giờ tắt máy lặp lại mỗi ngày
         public int ScheduleHour = 23;
         public int ScheduleMinute = 0;
+        public int ElectricityPrice = 3000;          // đ/kWh
+        public int MonitorWatts = 25;                // GIGABYTE G27F ~25 W khi bật
+        public int CpuMaxWatts = 65;                 // TDP CPU (i5-11400F: 65 W)
 
         public static readonly string Dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AutoShutdown");
@@ -99,6 +102,9 @@ namespace AutoShutdown
                 s.ScheduleDaily = GetBool(kv, "ScheduleDaily", s.ScheduleDaily);
                 s.ScheduleHour = Clamp(GetInt(kv, "ScheduleHour", s.ScheduleHour), 0, 23);
                 s.ScheduleMinute = Clamp(GetInt(kv, "ScheduleMinute", s.ScheduleMinute), 0, 59);
+                s.ElectricityPrice = Clamp(GetInt(kv, "ElectricityPrice", s.ElectricityPrice), 100, 20000);
+                s.MonitorWatts = Clamp(GetInt(kv, "MonitorWatts", s.MonitorWatts), 0, 300);
+                s.CpuMaxWatts = Clamp(GetInt(kv, "CpuMaxWatts", s.CpuMaxWatts), 15, 400);
             }
             catch (Exception e)
             {
@@ -124,6 +130,9 @@ namespace AutoShutdown
             sb.AppendLine("ScheduleDaily=" + ScheduleDaily);
             sb.AppendLine("ScheduleHour=" + ScheduleHour);
             sb.AppendLine("ScheduleMinute=" + ScheduleMinute);
+            sb.AppendLine("ElectricityPrice=" + ElectricityPrice);
+            sb.AppendLine("MonitorWatts=" + MonitorWatts);
+            sb.AppendLine("CpuMaxWatts=" + CpuMaxWatts);
             File.WriteAllText(FilePath, sb.ToString(), Encoding.UTF8);
         }
 

@@ -10,7 +10,7 @@
 <p align="center">
   <img src="docs/screenshots/overview.png" width="300" alt="Màn hình Tổng quan">
   <img src="docs/screenshots/schedule.png" width="300" alt="Màn hình Hẹn giờ">
-  <img src="docs/screenshots/settings.png" width="300" alt="Màn hình Cài đặt">
+  <img src="docs/screenshots/energy.png" width="300" alt="Màn hình Điện năng">
 </p>
 
 ---
@@ -21,6 +21,7 @@
 - [Cài đặt và chạy](#cài-đặt-và-chạy)
 - [Cách dùng](#cách-dùng)
 - [Cách hoạt động](#cách-hoạt-động)
+- [Tính điện năng](#tính-điện-năng)
 - [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
 - [Build từ mã nguồn](#build-từ-mã-nguồn)
 - [Cấu hình và dữ liệu](#cấu-hình-và-dữ-liệu)
@@ -37,6 +38,7 @@
 | **Hẹn giờ tắt máy** | Tắt sau 15 phút đến 3 giờ chỉ với một cú bấm, hoặc tắt vào giờ cố định (một lần hay mỗi ngày). |
 | **Cảnh báo đếm ngược** | Cửa sổ luôn nằm trên cùng, có âm báo. Động vào chuột/bàn phím hoặc bấm *Tôi vẫn đang dùng* là hủy. |
 | **Không tắt nhầm** | Bỏ qua khi đang xem video hoặc tải file (có app giữ máy thức), khi các app ngoại lệ đang chạy, hoặc ngoài khung giờ đã chọn. |
+| **Điện năng** | Công suất đang dùng (màn hình / card đồ họa / CPU / còn lại), thời gian bật máy, số kWh và tiền điện theo ngày, tuần, tháng. Ước tính điện tiết kiệm được nhờ tự tắt máy. |
 | **Tạm dừng 1 giờ** | Tạm ngưng nhanh từ cửa sổ chính hoặc menu khay. |
 | **Mở cùng Windows** | Tự chạy ẩn dưới khay khi đăng nhập. |
 | **Nhật ký** | Ghi lại mọi lần tắt máy, hủy, bỏ qua và đổi cài đặt. |
@@ -69,10 +71,11 @@
 | Bấm **X** trên cửa sổ | Chỉ ẩn xuống khay, app vẫn chạy |
 | Trong cửa sổ cảnh báo | Động chuột/bàn phím, bấm **Tôi vẫn đang dùng**, `Enter` hoặc `Esc` đều hủy |
 
-**Ba màn hình chính:**
+**Bốn màn hình chính:**
 
 - **Tổng quan:** vòng đếm thời gian còn lại, công tắc bật/tắt tính năng, nút tạm dừng và hẹn giờ.
 - **Hẹn giờ:** sáu nút đặt nhanh, hoặc chọn giờ cố định. Ô chọn giờ đổi bằng mũi tên hoặc lăn chuột, phút đổi theo bước 5 phút.
+- **Điện năng:** công suất hiện tại, thời gian bật, điện tiêu thụ và tiền điện của hôm nay / tuần này / tháng này, cùng phần tiết kiệm nhờ tự tắt máy.
 - **Cài đặt:** thời gian chờ, hành động (Tắt máy / Ngủ / Khóa máy), mở cùng Windows. *Tùy chọn nâng cao* chứa các điều kiện ngoại lệ và thời gian báo trước.
 
 > **Hẹn giờ khác chế độ không dùng máy:** khi đến giờ hẹn, động chuột **không** hủy được lệnh tắt, vì có thể bạn vẫn đang ngồi dùng máy. Muốn hủy thì phải bấm nút trên cửa sổ đếm ngược.
@@ -106,6 +109,28 @@
 | Mở cùng Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, chạy với tham số `--tray` |
 | Hẹn giờ bị lỡ | Nếu máy đang ngủ hoặc tắt lúc tới giờ hẹn và đã trễ hơn 5 phút thì bỏ qua lần đó, để mở máy lên không bị tắt ngay |
 
+## Tính điện năng
+
+Không có đồng hồ điện thật, nên app **ước tính** công suất mỗi giây rồi cộng dồn (sai lệch khoảng ±15–20%):
+
+```
+Công suất = (GPU + CPU + phần còn lại) × 1,15 + màn hình
+  GPU        đo thật bằng nvidia-smi (power.draw), cập nhật mỗi 3 giây; không có NVIDIA thì bỏ qua
+  CPU        8 W + tải CPU × (TDP − 8 W), tải lấy từ GetSystemTimes
+  còn lại    30 W (mainboard, RAM, ổ đĩa, quạt)
+  × 1,15     hao hụt của nguồn (PSU)
+  màn hình   công suất bạn nhập khi màn hình bật, 0,5 W khi màn hình tắt
+```
+
+| Số liệu | Cách tính |
+|---|---|
+| Thời gian bật | Cộng dồn khi app chạy. Khoảng trống > 30 giây (máy ngủ) không tính. Lúc khởi động máy, phần thời gian trước khi app chạy (< 30 phút) tính theo công suất lúc nghỉ |
+| Điện tiêu thụ | Tổng công suất × thời gian, lưu theo ngày vào `energy.csv` |
+| Tiền điện | kWh × giá điện (mặc định 3.000 đ/kWh, đổi trong *Tùy chọn nâng cao*) |
+| Tiết kiệm | Từ lúc app tắt máy/cho ngủ đến lúc máy chạy lại, nhân với công suất nghỉ trung bình (mặc định 85 W). Tối đa 12 giờ mỗi lần |
+
+Muốn số chính xác tuyệt đối thì cần ổ cắm đo điện (xem [Lộ trình](#lộ-trình)).
+
 ## Cấu trúc mã nguồn
 
 ```
@@ -113,9 +138,10 @@ AutoShutdown/
 ├── src/
 │   ├── Program.cs       Điểm vào; chỉ cho chạy 1 bản (Mutex); đọc tham số --tray
 │   ├── TrayApp.cs       Lõi: vòng kiểm tra mỗi giây, hẹn giờ, thực hiện hành động, menu khay
-│   ├── MainForm.cs      Cửa sổ chính: Tổng quan / Hẹn giờ / Cài đặt (+ Nâng cao, Nhật ký)
+│   ├── MainForm.cs      Cửa sổ chính: Tổng quan / Hẹn giờ / Điện năng / Cài đặt (+ Nâng cao, Nhật ký)
+│   ├── EnergyMeter.cs   Ước tính công suất, cộng dồn kWh theo ngày, đọc GPU (nvidia-smi), theo dõi màn hình
 │   ├── WarningForm.cs   Cửa sổ cảnh báo đếm ngược
-│   ├── Widgets.cs       Control tự vẽ: RoundButton, ToggleSwitch, Ring, Segmented, Stepper, TimeSpinner…
+│   ├── Widgets.cs       Control tự vẽ: RoundButton, ToggleSwitch, Ring, Segmented, Stepper, TimeSpinner, StackBar…
 │   ├── Theme.cs         Bảng màu, font, hàm vẽ bo góc và icon nét
 │   ├── Settings.cs      Đọc/ghi settings.ini, khởi động cùng Windows, Logger
 │   └── Native.cs        P/Invoke: idle time, trạng thái nguồn, khóa máy, thanh tiêu đề tối
@@ -145,6 +171,8 @@ Muốn dùng Visual Studio hay .NET SDK thì có thể tạo project WinForms nh
 |---|---|
 | `%APPDATA%\AutoShutdown\settings.ini` | Cài đặt, dạng `key=value` |
 | `%APPDATA%\AutoShutdown\log.txt` | Nhật ký hoạt động |
+| `%APPDATA%\AutoShutdown\energy.csv` | Điện năng theo ngày: `date,on_seconds,idle_seconds,wh,saved_seconds,saved_wh` |
+| `%APPDATA%\AutoShutdown\energy-state.ini` | Trạng thái để tính phần tiết kiệm giữa các lần bật máy |
 
 ```ini
 Enabled=True              ; bật tự tắt khi không dùng
@@ -159,6 +187,9 @@ ActiveToHour=7
 ScheduleDaily=False       ; hẹn giờ tắt máy mỗi ngày
 ScheduleHour=23
 ScheduleMinute=0
+ElectricityPrice=3000     ; giá điện (đ/kWh)
+MonitorWatts=25           ; công suất màn hình khi bật (W)
+CpuMaxWatts=65            ; TDP của CPU (W)
 ```
 
 ## Câu hỏi thường gặp
@@ -174,7 +205,7 @@ Không. App không kết nối mạng, mọi dữ liệu nằm trong `%APPDATA%\
 
 ## Lộ trình
 
-- [ ] Tab **Điện năng**: ước tính điện tiêu thụ và điện tiết kiệm được (theo công suất bạn nhập và giá điện)
+- [x] Tab **Điện năng**: ước tính điện tiêu thụ, tiền điện và điện tiết kiệm được
 - [ ] Đọc số điện thật từ ổ cắm thông minh (Tapo P110…)
 - [ ] Hẹn giờ theo ngày trong tuần
 - [ ] Bản cài đặt (installer) và tự cập nhật

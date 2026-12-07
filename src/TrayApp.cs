@@ -17,6 +17,7 @@ namespace AutoShutdown
         private readonly Icon iconOn;
         private readonly Icon iconOff;
         private readonly MainForm mainForm;
+        public readonly EnergyMeter Energy;
 
         private WarningForm warning;
         private bool waitingForUserReturn;   // đã kích hoạt, chờ người dùng quay lại mới đếm tiếp
@@ -108,6 +109,10 @@ namespace AutoShutdown
             tray.Visible = true;
             tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ShowMain(-1); };
 
+            Energy = new EnergyMeter(delegate { return settings; });
+            Microsoft.Win32.SystemEvents.SessionEnding += delegate { Energy.Save(); };
+            Application.ApplicationExit += delegate { Energy.Save(); };
+
             mainForm = new MainForm(this, iconOn);
 
             timer = new Timer();
@@ -139,6 +144,7 @@ namespace AutoShutdown
         private void OnTick(object sender, EventArgs e)
         {
             uint idle = Native.IdleMilliseconds();
+            Energy.Tick(idle);
             RefreshUi(idle);
 
             if (warning != null) return;
@@ -303,6 +309,7 @@ namespace AutoShutdown
         private void Execute(IdleAction action)
         {
             Logger.Write("Thực hiện: " + Settings.ActionText(action));
+            if (action != IdleAction.Lock) Energy.MarkPowerOff();
             try
             {
                 switch (action)
@@ -417,6 +424,7 @@ namespace AutoShutdown
         {
             Logger.Write("Thoát.");
             timer.Stop();
+            Energy.Dispose();
             if (warning != null) warning.Close();
             mainForm.ReallyClose = true;
             mainForm.Close();
