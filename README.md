@@ -1,0 +1,180 @@
+# IdleGuard
+
+> Ứng dụng nhỏ chạy dưới khay hệ thống Windows: **tự tắt máy, cho máy ngủ hoặc khóa máy khi không có ai sử dụng**, kèm **hẹn giờ tắt máy**. Gọn, không cần cài đặt, không cần quyền admin.
+
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
+![Language](https://img.shields.io/badge/C%23-.NET%20Framework%204.x-512BD4)
+![UI](https://img.shields.io/badge/UI-WinForms%20(custom%20drawn)-3DDC97)
+![Size](https://img.shields.io/badge/binary-single%20.exe-informational)
+
+<p align="center">
+  <img src="docs/screenshots/overview.png" width="300" alt="Màn hình Tổng quan">
+  <img src="docs/screenshots/schedule.png" width="300" alt="Màn hình Hẹn giờ">
+  <img src="docs/screenshots/settings.png" width="300" alt="Màn hình Cài đặt">
+</p>
+
+---
+
+## Mục lục
+
+- [Tính năng](#tính-năng)
+- [Cài đặt và chạy](#cài-đặt-và-chạy)
+- [Cách dùng](#cách-dùng)
+- [Cách hoạt động](#cách-hoạt-động)
+- [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
+- [Build từ mã nguồn](#build-từ-mã-nguồn)
+- [Cấu hình và dữ liệu](#cấu-hình-và-dữ-liệu)
+- [Câu hỏi thường gặp](#câu-hỏi-thường-gặp)
+- [Lộ trình](#lộ-trình)
+
+---
+
+## Tính năng
+
+| Tính năng | Mô tả |
+|---|---|
+| **Tự tắt khi không dùng** | Đo thời gian không có thao tác chuột/bàn phím. Hết X phút thì tắt máy, cho máy ngủ hoặc khóa máy. |
+| **Hẹn giờ tắt máy** | Tắt sau 15 phút đến 3 giờ chỉ với một cú bấm, hoặc tắt vào giờ cố định (một lần hay mỗi ngày). |
+| **Cảnh báo đếm ngược** | Cửa sổ luôn nằm trên cùng, có âm báo. Động vào chuột/bàn phím hoặc bấm *Tôi vẫn đang dùng* là hủy. |
+| **Không tắt nhầm** | Bỏ qua khi đang xem video hoặc tải file (có app giữ máy thức), khi các app ngoại lệ đang chạy, hoặc ngoài khung giờ đã chọn. |
+| **Tạm dừng 1 giờ** | Tạm ngưng nhanh từ cửa sổ chính hoặc menu khay. |
+| **Mở cùng Windows** | Tự chạy ẩn dưới khay khi đăng nhập. |
+| **Nhật ký** | Ghi lại mọi lần tắt máy, hủy, bỏ qua và đổi cài đặt. |
+| **Tự lưu** | Mọi thay đổi được lưu ngay, không có nút *Lưu*. |
+
+<p align="center">
+  <img src="docs/screenshots/warning.png" width="360" alt="Cửa sổ cảnh báo đếm ngược">
+  <img src="docs/screenshots/tray.png" alt="Menu khay hệ thống">
+</p>
+
+## Cài đặt và chạy
+
+**Yêu cầu:** Windows 10 hoặc 11. .NET Framework 4.x đã có sẵn trong Windows, không cần cài thêm gì.
+
+1. Tải `IdleGuard.exe` trong mục *Releases*, hoặc tự build (xem [Build từ mã nguồn](#build-từ-mã-nguồn)).
+2. Đặt file ở một thư mục cố định, ví dụ `%LOCALAPPDATA%\IdleGuard\`.
+3. Chạy `IdleGuard.exe`. Icon nút nguồn sẽ xuất hiện dưới khay hệ thống.
+4. Vào **Cài đặt** và bật **Mở cùng Windows** để app tự chạy mỗi lần bật máy.
+
+> App chỉ cho chạy **một bản** cùng lúc. Mở thêm lần nữa sẽ có thông báo app đang chạy.
+
+**Gỡ bỏ:** tắt *Mở cùng Windows*, chuột phải vào icon và chọn **Thoát app**, rồi xóa file `.exe` và thư mục `%APPDATA%\IdleGuard`.
+
+## Cách dùng
+
+| Thao tác | Kết quả |
+|---|---|
+| Bấm vào icon dưới khay | Mở cửa sổ chính |
+| Chuột phải vào icon | Menu nhanh: mở app, tạm dừng 1 giờ, hẹn giờ, thoát |
+| Bấm **X** trên cửa sổ | Chỉ ẩn xuống khay, app vẫn chạy |
+| Trong cửa sổ cảnh báo | Động chuột/bàn phím, bấm **Tôi vẫn đang dùng**, `Enter` hoặc `Esc` đều hủy |
+
+**Ba màn hình chính:**
+
+- **Tổng quan:** vòng đếm thời gian còn lại, công tắc bật/tắt tính năng, nút tạm dừng và hẹn giờ.
+- **Hẹn giờ:** sáu nút đặt nhanh, hoặc chọn giờ cố định. Ô chọn giờ đổi bằng mũi tên hoặc lăn chuột, phút đổi theo bước 5 phút.
+- **Cài đặt:** thời gian chờ, hành động (Tắt máy / Ngủ / Khóa máy), mở cùng Windows. *Tùy chọn nâng cao* chứa các điều kiện ngoại lệ và thời gian báo trước.
+
+> **Hẹn giờ khác chế độ không dùng máy:** khi đến giờ hẹn, động chuột **không** hủy được lệnh tắt, vì có thể bạn vẫn đang ngồi dùng máy. Muốn hủy thì phải bấm nút trên cửa sổ đếm ngược.
+
+## Cách hoạt động
+
+```
+ ┌──────────── mỗi 1 giây ────────────┐
+ │                                    ▼
+ │   Đến giờ hẹn? ──có──► Cảnh báo (chỉ hủy bằng nút) ──► Thực hiện
+ │        │không
+ │        ▼
+ │   Bật & không tạm dừng? ──không──► bỏ qua
+ │        │có
+ │        ▼
+ │   Thời gian không dùng ≥ X phút? ──chưa──► cập nhật giao diện
+ │        │rồi
+ │        ▼
+ │   Có lý do chặn? (khung giờ / app giữ máy thức / app ngoại lệ)
+ │        │không                         │có ──► ghi log, chờ tiếp
+ │        ▼
+ └── Cảnh báo (động chuột là hủy) ──hết giờ──► Thực hiện ──► chờ người dùng quay lại
+```
+
+| Việc | Cách làm |
+|---|---|
+| Đo thời gian không dùng | `GetLastInputInfo` (user32), so với `GetTickCount` |
+| Phát hiện xem video / tải file | `CallNtPowerInformation(SystemExecutionState)`: cờ `ES_DISPLAY_REQUIRED`, `ES_SYSTEM_REQUIRED`, `ES_AWAYMODE_REQUIRED`. Không cần quyền admin |
+| Tắt máy | `shutdown.exe /s /t 0`, **không** dùng `/f` nên Windows vẫn hỏi lưu file chưa lưu |
+| Ngủ / Khóa máy | `Application.SetSuspendState`, `LockWorkStation` |
+| Mở cùng Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, chạy với tham số `--tray` |
+| Hẹn giờ bị lỡ | Nếu máy đang ngủ hoặc tắt lúc tới giờ hẹn và đã trễ hơn 5 phút thì bỏ qua lần đó, để mở máy lên không bị tắt ngay |
+
+## Cấu trúc mã nguồn
+
+```
+IdleGuard/
+├── src/
+│   ├── Program.cs       Điểm vào; chỉ cho chạy 1 bản (Mutex); đọc tham số --tray
+│   ├── TrayApp.cs       Lõi: vòng kiểm tra mỗi giây, hẹn giờ, thực hiện hành động, menu khay
+│   ├── MainForm.cs      Cửa sổ chính: Tổng quan / Hẹn giờ / Cài đặt (+ Nâng cao, Nhật ký)
+│   ├── WarningForm.cs   Cửa sổ cảnh báo đếm ngược
+│   ├── Widgets.cs       Control tự vẽ: RoundButton, ToggleSwitch, Ring, Segmented, Stepper, TimeSpinner…
+│   ├── Theme.cs         Bảng màu, font, hàm vẽ bo góc và icon nét
+│   ├── Settings.cs      Đọc/ghi settings.ini, khởi động cùng Windows, Logger
+│   └── Native.cs        P/Invoke: idle time, trạng thái nguồn, khóa máy, thanh tiêu đề tối
+├── docs/screenshots/    Ảnh chụp giao diện
+└── build.ps1            Script build bằng csc.exe có sẵn trong Windows
+```
+
+**Một vài quyết định thiết kế:**
+
+- **.NET Framework 4.x + `csc.exe` có sẵn:** build và chạy trên mọi máy Windows 10/11 mà không cần cài SDK hay runtime. Kết quả là một file `.exe` duy nhất, rất nhẹ.
+- **Giao diện tự vẽ trên WinForms:** giao diện tối, bo góc theo bản thiết kế, không dùng thư viện ngoài.
+- **Cú pháp C# 5:** để tương thích với `csc.exe` của .NET Framework, nên không dùng `$"..."`, `?.` hay `=>`.
+
+## Build từ mã nguồn
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+File kết quả: `bin\IdleGuard.exe`. Nếu app đang chạy thì phải **thoát** trước, vì Windows không cho ghi đè file `.exe` đang chạy.
+
+Muốn dùng Visual Studio hay .NET SDK thì có thể tạo project WinForms nhắm .NET Framework 4.x, thêm toàn bộ file trong `src/` và tham chiếu `System.Windows.Forms`, `System.Drawing`.
+
+## Cấu hình và dữ liệu
+
+| File | Nội dung |
+|---|---|
+| `%APPDATA%\IdleGuard\settings.ini` | Cài đặt, dạng `key=value` |
+| `%APPDATA%\IdleGuard\log.txt` | Nhật ký hoạt động |
+
+```ini
+Enabled=True              ; bật tự tắt khi không dùng
+TimeoutMinutes=30         ; số phút không dùng
+WarningSeconds=60         ; đếm ngược trước khi thực hiện
+Action=Shutdown           ; Shutdown | Sleep | Hibernate | Lock
+RespectPowerRequests=True ; không tắt khi có app giữ máy thức
+ExcludedProcesses=obs64, steam
+UseActiveHours=False      ; chỉ tự tắt trong khung giờ
+ActiveFromHour=23
+ActiveToHour=7
+ScheduleDaily=False       ; hẹn giờ tắt máy mỗi ngày
+ScheduleHour=23
+ScheduleMinute=0
+```
+
+## Câu hỏi thường gặp
+
+**Máy không tự tắt dù đã quá thời gian?**
+Mở màn Tổng quan. Nếu vòng đếm hiện *Đang chờ* thì dòng bên dưới ghi lý do. Thường là có app đang giữ máy thức (trình duyệt có tab video, app tải file…). Bạn có thể tắt tùy chọn *Không tắt khi xem video / tải file* trong **Tùy chọn nâng cao**. Muốn biết app nào đang giữ máy thức thì chạy `powercfg /requests` trong cửa sổ PowerShell mở bằng quyền admin.
+
+**Lệnh tắt máy chạy rồi nhưng máy vẫn bật?**
+App không ép đóng các app khác. Nếu có file chưa lưu, Windows sẽ dừng lại hỏi bạn.
+
+**App có gửi dữ liệu đi đâu không?**
+Không. App không kết nối mạng, mọi dữ liệu nằm trong `%APPDATA%\IdleGuard`.
+
+## Lộ trình
+
+- [ ] Tab **Điện năng**: ước tính điện tiêu thụ và điện tiết kiệm được (theo công suất bạn nhập và giá điện)
+- [ ] Đọc số điện thật từ ổ cắm thông minh (Tapo P110…)
+- [ ] Hẹn giờ theo ngày trong tuần
+- [ ] Bản cài đặt (installer) và tự cập nhật

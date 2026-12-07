@@ -1,0 +1,557 @@
+﻿using System;
+using System.Drawing;
+using System.IO;
+using System.Text;
+using System.Windows.Forms;
+
+namespace IdleGuard
+{
+    /// <summary>
+    /// Cửa sổ chính theo bản thiết kế: 3 tab (Tổng quan / Hẹn giờ / Cài đặt)
+    /// + 2 trang con của Cài đặt (Nâng cao, Nhật ký). Bấm X chỉ ẩn xuống khay.
+    /// </summary>
+    internal sealed class MainForm : Form
+    {
+        public const int PageOverview = 0, PageSchedule = 1, PageSettings = 2, PageAdvanced = 3, PageLog = 4;
+        private const int W = 480, PageTop = 64, PageH = 620;
+
+        private readonly TrayApp app;
+        private readonly Timer refresh;
+        private readonly Segmented nav;
+        private readonly Panel[] pages = new Panel[5];
+        private bool loading;          // đang nạp giá trị vào control -> không lưu ngược
+        public bool ReallyClose;
+
+        // Tổng quan
+        private Ring ring;
+        private Label lblHint, lblToggleSub;
+        private ToggleSwitch swEnabled;
+        private RoundButton btnPause;
+        private CardPanel bannerOverview;
+        private Label lblBannerOverview;
+
+        // Hẹn giờ
+        private TimeSpinner spinner;
+        private ToggleSwitch swDaily;
+        private RoundButton btnSetAt;
+        private CardPanel bannerSchedule;
+        private Label lblBannerSchedule;
+
+        // Cài đặt
+        private Stepper stTimeout;
+        private Segmented segAction;
+        private ToggleSwitch swAuto;
+
+        // Nâng cao
+        private ToggleSwitch swPower, swHours;
+        private TextBox txtExclude;
+        private Stepper stFrom, stTo, stWarn;
+
+        // Nhật ký
+        private TextBox txtLog;
+
+        public MainForm(TrayApp app, Icon icon)
+        {
+            this.app = app;
+            Text = "IdleGuard";
+            Icon = icon;
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Theme.Bg;
+            ForeColor = Theme.Text;
+            Font = Theme.F(14);
+            ClientSize = new Size(W, PageTop + PageH);
+
+            nav = new Segmented();
+            nav.Items = new[] { "Tổng quan", "Hẹn giờ", "Cài đặt" };
+            nav.TrackFill = Color.Empty;
+            nav.SelFill = Theme.Line;
+            nav.Pad = 0;
+            nav.Radius = 9;
+            nav.BackColor = Theme.Bg;
+            nav.SetBounds(16, 12, W - 32, 42);
+            nav.SelectedChanged += delegate { ShowPage(nav.SelectedIndex); };
+            Controls.Add(nav);
+
+            for (int i = 0; i < pages.Length; i++)
+            {
+                Panel p = new Panel();
+                p.BackColor = Theme.Bg;
+                p.SetBounds(0, PageTop, W, PageH);
+                p.Visible = i == 0;
+                pages[i] = p;
+                Controls.Add(p);
+            }
+            BuildOverview(pages[PageOverview]);
+            BuildSchedule(pages[PageSchedule]);
+            BuildSettings(pages[PageSettings]);
+            BuildAdvanced(pages[PageAdvanced]);
+            BuildLog(pages[PageLog]);
+
+            refresh = new Timer();
+            refresh.Interval = 500;
+            refresh.Tick += delegate { if (Visible) RefreshStatus(); };
+            refresh.Start();
+
+            HandleCreated += delegate { Native.UseDarkTitleBar(Handle); };
+            FormClosing += OnClosing;
+            RefreshStatus();
+        }
+
+        // ================================================================== dựng giao diện
+
+        private static Label AddLabel(Control parent, string text, Font f, Color c, int x, int y, int w, int h)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.Font = f;
+            l.ForeColor = c;
+            l.BackColor = parent.BackColor;
+            l.AutoSize = false;
+            l.SetBounds(x, y, w, h);
+            parent.Controls.Add(l);
+            return l;
+        }
+
+        private static RoundButton AddButton(Control parent, string text, string icon, int x, int y, int w, int h)
+        {
+            RoundButton b = new RoundButton(text);
+            b.IconKind = icon;
+            b.BackColor = parent.BackColor;
+            b.SetBounds(x, y, w, h);
+            parent.Controls.Add(b);
+            return b;
+        }
+
+        private static ToggleSwitch AddSwitch(Control parent, int x, int y)
+        {
+            ToggleSwitch s = new ToggleSwitch();
+            s.BackColor = parent.BackColor;
+            s.Location = new Point(x, y);
+            parent.Controls.Add(s);
+            return s;
+        }
+
+        private static CardPanel AddCard(Control parent, int x, int y, int w, int h)
+        {
+            CardPanel c = new CardPanel();
+            c.BackColor = Theme.Card;
+            c.SetBounds(x, y, w, h);
+            parent.Controls.Add(c);
+            return c;
+        }
+
+        private static Stepper AddStepper(Control parent, int x, int y, int w)
+        {
+            Stepper s = new Stepper();
+            s.BackColor = parent.BackColor;
+            s.SetBounds(x, y, w, 36);
+            parent.Controls.Add(s);
+            return s;
+        }
+
+        /// <summary>Dải màu cam báo hẹn giờ đang chạy, có nút Hủy.</summary>
+        private CardPanel AddScheduleBanner(Control parent, int y, out Label text)
+        {
+            CardPanel b = AddCard(parent, 20, y, W - 40, 60);
+            b.Fill = Theme.AmberBg;
+            b.Border = Theme.AmberLine;
+            b.BackColor = Theme.AmberBg;
+            b.Radius = 12;
+            IconBox ic = new IconBox("clock");
+            ic.IconColor = Theme.Amber;
+            ic.BackColor = Theme.AmberBg;
+            ic.Location = new Point(16, 21);
+            b.Controls.Add(ic);
+            text = AddLabel(b, "", Theme.F(14), Theme.Text, 44, 19, W - 40 - 44 - 90, 22);
+            RoundButton cancel = AddButton(b, "Hủy", null, W - 40 - 14 - 64, 12, 64, 36);
+            cancel.Fill = Theme.AmberBtn;
+            cancel.Border = Color.Empty;
+            cancel.ForeColor = Theme.AmberText;
+            cancel.Font = Theme.Semi(13);
+            cancel.Radius = 8;
+            cancel.Click += delegate { app.CancelSchedule(); RefreshStatus(); };
+            return b;
+        }
+
+        private void BuildOverview(Panel p)
+        {
+            ring = new Ring();
+            ring.BackColor = Theme.Bg;
+            ring.Location = new Point((W - 220) / 2, 16);
+            p.Controls.Add(ring);
+
+            lblHint = AddLabel(p, "", Theme.F(14), Theme.Text2, 20, 248, W - 40, 22);
+            lblHint.TextAlign = ContentAlignment.MiddleCenter;
+
+            CardPanel card = AddCard(p, 20, 290, W - 40, 80);
+            AddLabel(card, "Tự tắt máy khi không dùng", Theme.Semi(16), Theme.Text, 18, 17, 320, 24);
+            lblToggleSub = AddLabel(card, "", Theme.F(13), Theme.Muted, 18, 44, 320, 20);
+            swEnabled = AddSwitch(card, W - 40 - 18 - 52, 25);
+            swEnabled.CheckedChanged += delegate { app.SetEnabled(swEnabled.Checked); RefreshStatus(); };
+
+            int bw = (W - 40 - 10) / 2;
+            btnPause = AddButton(p, "Tạm dừng 1 giờ", "pause", 20, 386, bw, 52);
+            btnPause.Click += delegate { app.TogglePause(); RefreshStatus(); };
+            RoundButton btnSched = AddButton(p, "Hẹn giờ tắt", "clock", 30 + bw, 386, bw, 52);
+            btnSched.Click += delegate { ShowPage(PageSchedule); };
+
+            bannerOverview = AddScheduleBanner(p, 454, out lblBannerOverview);
+        }
+
+        private void BuildSchedule(Panel p)
+        {
+            AddLabel(p, "Tắt máy sau", Theme.Semi(18), Theme.Text, 20, 20, 300, 28);
+            int[] mins = { 15, 30, 60, 90, 120, 180 };
+            string[] names = { "15 phút", "30 phút", "1 giờ", "1,5 giờ", "2 giờ", "3 giờ" };
+            int cw = (W - 40 - 20) / 3;
+            for (int i = 0; i < mins.Length; i++)
+            {
+                int m = mins[i];
+                RoundButton b = AddButton(p, names[i], null, 20 + (i % 3) * (cw + 10), 58 + (i / 3) * 74, cw, 64);
+                b.Fill = Theme.Card;
+                b.Font = Theme.Semi(16);
+                b.Click += delegate { app.ScheduleIn(m); RefreshStatus(); };
+            }
+            AddLabel(p, "Bấm một nút là đặt xong.", Theme.F(13), Theme.Muted, 20, 204, 300, 20);
+
+            AddLabel(p, "Hoặc tắt vào lúc", Theme.Semi(18), Theme.Text, 20, 244, 300, 28);
+            CardPanel card = AddCard(p, 20, 282, W - 40, 124);
+            spinner = new TimeSpinner();
+            spinner.BackColor = Theme.Card;
+            spinner.Location = new Point(16, 12);
+            card.Controls.Add(spinner);
+            Label lblDaily = AddLabel(card, "Mỗi ngày", Theme.F(14), Theme.Text2, 200, 51, 160, 22);
+            lblDaily.TextAlign = ContentAlignment.MiddleRight;
+            swDaily = AddSwitch(card, W - 40 - 16 - 52, 47);
+            spinner.Changed += delegate { UpdateSetAtText(); };
+
+            btnSetAt = AddButton(p, "Đặt giờ tắt máy", null, 20, 420, W - 40, 52);
+            btnSetAt.Fill = Theme.Accent;
+            btnSetAt.Border = Color.Empty;
+            btnSetAt.ForeColor = Theme.OnAccent;
+            btnSetAt.Font = Theme.Bold(15);
+            btnSetAt.Click += delegate
+            {
+                app.ScheduleAt(spinner.Hour, spinner.Minute, swDaily.Checked);
+                RefreshStatus();
+            };
+
+            bannerSchedule = AddScheduleBanner(p, 540, out lblBannerSchedule);
+        }
+
+        private void UpdateSetAtText()
+        {
+            btnSetAt.Text = string.Format("Đặt giờ tắt máy lúc {0:00}:{1:00}", spinner.Hour, spinner.Minute);
+        }
+
+        private void BuildSettings(Panel p)
+        {
+            CardPanel card = AddCard(p, 20, 20, W - 40, 230);
+            card.Separators.Add(66);
+            card.Separators.Add(168);
+
+            AddLabel(card, "Tắt khi không dùng sau", Theme.F(15), Theme.Text, 16, 21, 220, 24);
+            stTimeout = AddStepper(card, W - 40 - 16 - 156, 15, 156);
+            stTimeout.Min = 1;
+            stTimeout.Max = 600;
+            stTimeout.Format = FormatMinutes;
+            stTimeout.StepFunc = delegate(int v, int dir)
+            {
+                if (dir > 0) return v < 5 ? v + 1 : (v < 60 ? v + 5 : v + 15);
+                return v <= 5 ? v - 1 : (v <= 60 ? v - 5 : v - 15);
+            };
+            stTimeout.ValueChanged += delegate { if (!loading) { app.CurrentSettings.TimeoutMinutes = stTimeout.Value; app.SaveSettings(); } };
+
+            AddLabel(card, "Khi hết giờ thì", Theme.F(15), Theme.Text, 16, 80, 220, 24);
+            segAction = new Segmented();
+            segAction.Items = new[] { "Tắt máy", "Ngủ (Sleep)", "Khóa máy" };
+            segAction.BackColor = Theme.Card;
+            segAction.SetBounds(16, 112, W - 40 - 32, 46);
+            card.Controls.Add(segAction);
+            segAction.SelectedChanged += delegate
+            {
+                if (loading) return;
+                IdleAction[] map = { IdleAction.Shutdown, IdleAction.Sleep, IdleAction.Lock };
+                app.CurrentSettings.Action = map[segAction.SelectedIndex];
+                app.SaveSettings();
+            };
+
+            AddLabel(card, "Mở cùng Windows", Theme.F(15), Theme.Text, 16, 186, 220, 24);
+            swAuto = AddSwitch(card, W - 40 - 16 - 52, 183);
+            swAuto.CheckedChanged += delegate
+            {
+                if (loading) return;
+                try { Settings.AutoStart = swAuto.Checked; }
+                catch (Exception ex) { Logger.Write("Lỗi đặt khởi động cùng Windows: " + ex.Message); }
+            };
+
+            RowButton adv = new RowButton();
+            adv.Title = "Tùy chọn nâng cao";
+            adv.Sub = "Không tắt khi xem video, app ngoại lệ, khung giờ, thời gian báo trước";
+            adv.BackColor = Theme.Bg;
+            adv.SetBounds(20, 264, W - 40, 80);
+            adv.Click += delegate { ShowPage(PageAdvanced); };
+            p.Controls.Add(adv);
+
+            int bw = (W - 40 - 10) / 2;
+            RoundButton test = AddButton(p, "Thử cảnh báo", "bell", 20, 358, bw, 48);
+            test.Click += delegate { app.ShowWarning(true); };
+            RoundButton log = AddButton(p, "Xem nhật ký", "list", 30 + bw, 358, bw, 48);
+            log.Click += delegate { ShowPage(PageLog); };
+
+            IconBox ok = new IconBox("check");
+            ok.IconColor = Theme.Accent;
+            ok.Size = new Size(16, 16);
+            ok.Location = new Point(20, PageH - 40);
+            p.Controls.Add(ok);
+            AddLabel(p, "Thay đổi được lưu ngay.", Theme.F(13), Theme.Muted, 42, PageH - 41, 300, 20);
+        }
+
+        private static string FormatMinutes(int v)
+        {
+            if (v < 60) return v + " phút";
+            if (v % 60 == 0) return (v / 60) + " giờ";
+            return (v / 60) + " giờ " + (v % 60) + "p";
+        }
+
+        private RoundButton AddBack(Panel p, string title)
+        {
+            RoundButton back = AddButton(p, "Cài đặt", "left", 12, 12, 112, 36);
+            back.Border = Color.Empty;
+            back.ForeColor = Theme.Text2;
+            back.Click += delegate { ShowPage(PageSettings); };
+            AddLabel(p, title, Theme.Semi(18), Theme.Text, 20, 58, 400, 28);
+            return back;
+        }
+
+        private void BuildAdvanced(Panel p)
+        {
+            AddBack(p, "Tùy chọn nâng cao");
+            int cw = W - 40;
+            CardPanel card = AddCard(p, 20, 98, cw, 352);
+            card.Separators.Add(74);
+            card.Separators.Add(170);
+            card.Separators.Add(284);
+
+            AddLabel(card, "Không tắt khi xem video / tải file", Theme.F(15), Theme.Text, 16, 14, 330, 22);
+            AddLabel(card, "Có app đang giữ cho máy thức", Theme.F(13), Theme.Muted, 16, 38, 330, 20);
+            swPower = AddSwitch(card, cw - 16 - 52, 22);
+            swPower.CheckedChanged += delegate { if (!loading) { app.CurrentSettings.RespectPowerRequests = swPower.Checked; app.SaveSettings(); } };
+
+            AddLabel(card, "Không tắt khi các app này đang chạy", Theme.F(15), Theme.Text, 16, 86, 360, 22);
+            CardPanel host = new CardPanel();
+            host.Fill = Theme.Bg;
+            host.Border = Theme.Line2;
+            host.Radius = 9;
+            host.BackColor = Theme.Bg;
+            host.SetBounds(16, 116, cw - 32, 40);
+            card.Controls.Add(host);
+            txtExclude = new TextBox();
+            txtExclude.BorderStyle = BorderStyle.None;
+            txtExclude.BackColor = Theme.Bg;
+            txtExclude.ForeColor = Theme.Text;
+            txtExclude.Font = Theme.F(14);
+            txtExclude.SetBounds(12, 10, cw - 32 - 24, 22);
+            host.Controls.Add(txtExclude);
+            txtExclude.HandleCreated += delegate { Native.SetCueBanner(txtExclude.Handle, "Ví dụ: obs64, steam"); };
+            txtExclude.TextChanged += delegate { if (!loading) { app.CurrentSettings.ExcludedProcesses = txtExclude.Text.Trim(); app.SaveSettings(); } };
+
+            AddLabel(card, "Chỉ tự tắt trong khung giờ", Theme.F(15), Theme.Text, 16, 186, 300, 22);
+            swHours = AddSwitch(card, cw - 16 - 52, 182);
+            swHours.CheckedChanged += delegate
+            {
+                stFrom.Enabled = stTo.Enabled = swHours.Checked;
+                if (!loading) { app.CurrentSettings.UseActiveHours = swHours.Checked; app.SaveSettings(); }
+            };
+            AddLabel(card, "Từ", Theme.F(14), Theme.Muted, 16, 234, 30, 22);
+            stFrom = AddStepper(card, 48, 228, 140);
+            AddLabel(card, "đến", Theme.F(14), Theme.Muted, 204, 234, 36, 22);
+            stTo = AddStepper(card, 242, 228, 140);
+            foreach (Stepper s in new[] { stFrom, stTo })
+            {
+                s.Min = 0; s.Max = 23;
+                s.Format = delegate(int v) { return v.ToString("00") + ":00"; };
+                s.StepFunc = delegate(int v, int dir) { return (v + dir + 24) % 24; };
+            }
+            stFrom.ValueChanged += delegate { if (!loading) { app.CurrentSettings.ActiveFromHour = stFrom.Value; app.SaveSettings(); } };
+            stTo.ValueChanged += delegate { if (!loading) { app.CurrentSettings.ActiveToHour = stTo.Value; app.SaveSettings(); } };
+
+            AddLabel(card, "Báo trước khi tắt", Theme.F(15), Theme.Text, 16, 306, 200, 22);
+            stWarn = AddStepper(card, cw - 16 - 150, 300, 150);
+            stWarn.Min = 10; stWarn.Max = 300; stWarn.Step = 10;
+            stWarn.Format = delegate(int v) { return v + " giây"; };
+            stWarn.ValueChanged += delegate { if (!loading) { app.CurrentSettings.WarningSeconds = stWarn.Value; app.SaveSettings(); } };
+
+            AddLabel(p, "Hẹn giờ tắt máy không bị ảnh hưởng bởi các tùy chọn này.", Theme.F(13), Theme.Muted, 20, 466, W - 40, 20);
+        }
+
+        private void BuildLog(Panel p)
+        {
+            AddBack(p, "Nhật ký");
+            CardPanel host = AddCard(p, 20, 98, W - 40, 432);
+            txtLog = new TextBox();
+            txtLog.Multiline = true;
+            txtLog.ReadOnly = true;
+            txtLog.ScrollBars = ScrollBars.Vertical;
+            txtLog.BorderStyle = BorderStyle.None;
+            txtLog.BackColor = Theme.Card;
+            txtLog.ForeColor = Theme.Text2;
+            txtLog.Font = new Font("Consolas", 12f, FontStyle.Regular, GraphicsUnit.Pixel);
+            txtLog.SetBounds(12, 12, W - 40 - 24, 432 - 24);
+            host.Controls.Add(txtLog);
+
+            int bw = (W - 40 - 10) / 2;
+            RoundButton clear = AddButton(p, "Xóa nhật ký", null, 20, 546, bw, 48);
+            clear.ForeColor = Theme.Danger;
+            clear.Click += delegate
+            {
+                if (MessageBox.Show(this, "Xóa toàn bộ nhật ký?", "IdleGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    try { File.WriteAllText(Settings.LogPath, "", Encoding.UTF8); } catch { }
+                    LoadLog();
+                }
+            };
+            RoundButton folder = AddButton(p, "Mở thư mục", null, 30 + bw, 546, bw, 48);
+            folder.Click += delegate { try { System.Diagnostics.Process.Start("explorer.exe", "\"" + Settings.Dir + "\""); } catch { } };
+        }
+
+        // ================================================================== điều hướng + nạp dữ liệu
+
+        public void ShowPage(int index)
+        {
+            if (index < 0 || index >= pages.Length) return;
+            if (index == PageSettings || index == PageAdvanced) LoadSettingsControls();
+            if (index == PageLog) LoadLog();
+            if (index == PageSchedule) LoadScheduleControls();
+            for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == index;
+            nav.SelectedIndex = index >= PageSettings ? PageSettings : index;
+            RefreshStatus();
+        }
+
+        private void LoadSettingsControls()
+        {
+            Settings s = app.CurrentSettings;
+            loading = true;
+            try
+            {
+                stTimeout.Value = s.TimeoutMinutes;
+                segAction.SelectedIndex = s.Action == IdleAction.Lock ? 2 : (s.Action == IdleAction.Shutdown ? 0 : 1);
+                try { swAuto.Checked = Settings.AutoStart; } catch { }
+                swPower.Checked = s.RespectPowerRequests;
+                txtExclude.Text = s.ExcludedProcesses;
+                swHours.Checked = s.UseActiveHours;
+                stFrom.Value = s.ActiveFromHour;
+                stTo.Value = s.ActiveToHour;
+                stFrom.Enabled = stTo.Enabled = s.UseActiveHours;
+                stWarn.Value = s.WarningSeconds;
+            }
+            finally { loading = false; }
+        }
+
+        private void LoadScheduleControls()
+        {
+            Settings s = app.CurrentSettings;
+            if (s.ScheduleDaily) { spinner.Hour = s.ScheduleHour; spinner.Minute = s.ScheduleMinute; }
+            swDaily.Checked = s.ScheduleDaily;
+            spinner.Invalidate();
+            UpdateSetAtText();
+        }
+
+        private void LoadLog()
+        {
+            try
+            {
+                if (!File.Exists(Settings.LogPath)) { txtLog.Text = "(chưa có nhật ký)"; return; }
+                string[] lines = File.ReadAllLines(Settings.LogPath, Encoding.UTF8);
+                StringBuilder sb = new StringBuilder();
+                for (int i = lines.Length - 1; i >= Math.Max(0, lines.Length - 300); i--) sb.AppendLine(lines[i]);
+                txtLog.Text = sb.Length == 0 ? "(trống)" : sb.ToString();
+                txtLog.SelectionStart = 0;
+                txtLog.ScrollToCaret();
+            }
+            catch (Exception ex) { txtLog.Text = "Không đọc được log: " + ex.Message; }
+        }
+
+        // ================================================================== cập nhật trạng thái
+
+        public void RefreshStatus()
+        {
+            Settings s = app.CurrentSettings;
+            uint idleSec = Native.IdleMilliseconds() / 1000;
+            long total = (long)s.TimeoutMinutes * 60;
+            string act = Settings.ActionText(s.Action);
+
+            if (!s.Enabled)
+            {
+                ring.Progress = 0;
+                ring.TopText = ""; ring.Big = "Đang tắt"; ring.BottomText = "";
+                ring.BigColor = Theme.Muted;
+                lblHint.Text = "Bật công tắc bên dưới để tự tắt máy khi không dùng.";
+            }
+            else if (app.IsPaused)
+            {
+                ring.Progress = 0;
+                ring.TopText = "Tạm dừng đến"; ring.Big = app.PausedUntil.ToString("HH:mm"); ring.BottomText = "";
+                ring.BigColor = Theme.Text;
+                lblHint.Text = "Bấm \"Tiếp tục\" để chạy lại ngay.";
+            }
+            else if (app.BlockReason != null)
+            {
+                ring.Progress = 1;
+                ring.RingColor = Theme.Amber;
+                ring.TopText = "Đã đủ giờ"; ring.Big = "Đang chờ"; ring.BottomText = "";
+                ring.BigColor = Theme.AmberText;
+                lblHint.Text = "Chưa tắt vì " + app.BlockReason + ".";
+            }
+            else
+            {
+                long left = Math.Max(0, total - idleSec);
+                ring.Progress = total > 0 ? Math.Min(1f, idleSec / (float)total) : 0;
+                ring.RingColor = Theme.Accent;
+                ring.TopText = act + " sau";
+                ring.Big = TrayApp.FormatSpan(left);
+                ring.BottomText = "nếu không dùng";
+                ring.BigColor = Theme.Text;
+                lblHint.Text = "Đụng chuột hoặc bàn phím là đếm lại từ đầu.";
+            }
+            ring.Invalidate();
+
+            if (swEnabled.Checked != s.Enabled) swEnabled.Checked = s.Enabled;
+            lblToggleSub.Text = "Sau " + FormatMinutes(s.TimeoutMinutes) + " · có báo trước " + s.WarningSeconds + " giây";
+            btnPause.Text = app.IsPaused ? "Tiếp tục" : "Tạm dừng 1 giờ";
+            btnPause.IconKind = app.IsPaused ? "play" : "pause";
+            btnPause.Enabled = s.Enabled;
+            btnPause.Invalidate();
+
+            DateTime? next = app.NextScheduled;
+            string bannerText = null;
+            if (next.HasValue)
+            {
+                long secs = (long)Math.Max(0, (next.Value - DateTime.Now).TotalSeconds);
+                bannerText = "Hẹn " + act.ToLower() + " lúc " + next.Value.ToString("HH:mm") +
+                             (next.Value.Date != DateTime.Today ? " mai" : "") +
+                             (app.NextScheduledIsDaily ? " (mỗi ngày)" : "") + " · còn " + HumanSpan(secs);
+            }
+            bannerOverview.Visible = bannerSchedule.Visible = bannerText != null;
+            if (bannerText != null) lblBannerOverview.Text = lblBannerSchedule.Text = bannerText;
+        }
+
+        private static string HumanSpan(long secs)
+        {
+            long h = secs / 3600, m = (secs % 3600) / 60;
+            if (h > 0) return h + " giờ " + m + " phút";
+            if (m > 0) return m + " phút";
+            return secs + " giây";
+        }
+
+        private void OnClosing(object sender, FormClosingEventArgs e)
+        {
+            if (ReallyClose || e.CloseReason == CloseReason.WindowsShutDown) { refresh.Stop(); return; }
+            e.Cancel = true;   // bấm X -> chỉ ẩn xuống khay
+            Hide();
+            app.NotifyHidden();
+        }
+    }
+}
