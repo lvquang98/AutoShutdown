@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 
-namespace IdleGuard
+namespace AutoShutdown
 {
     internal sealed class TrayApp : ApplicationContext
     {
@@ -69,7 +69,7 @@ namespace IdleGuard
             miStatus = MenuItem("...", null);
             miStatus.Enabled = false;
             miStatus.Font = Theme.Semi(14);
-            ToolStripMenuItem miOpen = MenuItem("Mở IdleGuard", delegate { ShowMain(IdleGuard.MainForm.PageOverview); });
+            ToolStripMenuItem miOpen = MenuItem("Mở AutoShutdown", delegate { ShowMain(AutoShutdown.MainForm.PageOverview); });
             miPause = MenuItem("Tạm dừng 1 giờ", delegate { TogglePause(); });
 
             miSchedule = MenuItem("Hẹn giờ tắt máy", null);
@@ -85,7 +85,7 @@ namespace IdleGuard
                     "Sau " + (minutes < 60 ? minutes + " phút" : (minutes / 60.0).ToString("0.#") + " giờ"),
                     delegate { ScheduleIn(minutes); }));
             }
-            miSchedule.DropDownItems.Add(MenuItem("Chọn giờ khác...", delegate { ShowMain(IdleGuard.MainForm.PageSchedule); }));
+            miSchedule.DropDownItems.Add(MenuItem("Chọn giờ khác...", delegate { ShowMain(AutoShutdown.MainForm.PageSchedule); }));
             miSchedule.DropDownItems.Add(new ToolStripSeparator());
             miCancelSchedule = MenuItem("Hủy hẹn giờ", delegate { CancelSchedule(); });
             miCancelSchedule.ForeColor = Theme.Danger;
@@ -119,11 +119,11 @@ namespace IdleGuard
             Logger.Write("Khởi động. Timeout=" + settings.TimeoutMinutes + " phút, hành động=" + settings.Action);
 
             if (startHidden)
-                tray.ShowBalloonTip(3000, "IdleGuard đang chạy",
+                tray.ShowBalloonTip(3000, "AutoShutdown đang chạy",
                     Settings.ActionText(settings.Action) + " sau " + settings.TimeoutMinutes +
                     " phút không dùng. Bấm icon để mở.", ToolTipIcon.Info);
             else
-                ShowMain(IdleGuard.MainForm.PageOverview);
+                ShowMain(AutoShutdown.MainForm.PageOverview);
         }
 
         private static ToolStripMenuItem MenuItem(string text, EventHandler onClick)
@@ -291,7 +291,7 @@ namespace IdleGuard
                 if (isTest)
                 {
                     Logger.Write("[Thử] Hết giờ – sẽ " + Settings.ActionText(action) + " (không thực hiện).");
-                    tray.ShowBalloonTip(3000, "IdleGuard", "Thử xong – máy không bị tắt.", ToolTipIcon.Info);
+                    tray.ShowBalloonTip(3000, "AutoShutdown", "Thử xong – máy không bị tắt.", ToolTipIcon.Info);
                     return;
                 }
                 waitingForUserReturn = true;
@@ -361,7 +361,7 @@ namespace IdleGuard
         {
             if (hiddenTipShown) return;
             hiddenTipShown = true;
-            tray.ShowBalloonTip(2500, "IdleGuard vẫn đang chạy",
+            tray.ShowBalloonTip(2500, "AutoShutdown vẫn đang chạy",
                 "App chạy ngầm dưới khay. Bấm icon để mở lại.", ToolTipIcon.Info);
         }
 
@@ -403,7 +403,7 @@ namespace IdleGuard
                 : "Hẹn giờ tắt máy";
             miCancelSchedule.Enabled = next.HasValue;
 
-            string tip = "IdleGuard – " + state + (next.HasValue ? " · hẹn " + next.Value.ToString("HH:mm") : "");
+            string tip = "AutoShutdown – " + state + (next.HasValue ? " · hẹn " + next.Value.ToString("HH:mm") : "");
             tray.Text = tip.Length > 63 ? tip.Substring(0, 60) + "..." : tip; // giới hạn 63 ký tự
         }
 

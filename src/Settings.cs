@@ -1,10 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Microsoft.Win32;
 
-namespace IdleGuard
+namespace AutoShutdown
 {
     internal enum IdleAction { Shutdown, Sleep, Hibernate, Lock }
 
@@ -24,12 +24,50 @@ namespace IdleGuard
         public int ScheduleMinute = 0;
 
         public static readonly string Dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "IdleGuard");
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AutoShutdown");
         public static readonly string FilePath = Path.Combine(Dir, "settings.ini");
         public static readonly string LogPath = Path.Combine(Dir, "log.txt");
 
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string RunName = "IdleGuard";
+        private const string RunName = "AutoShutdown";
+
+        // Tên cũ của app (trước khi đổi tên) – dùng để chuyển dữ liệu sang tên mới.
+        private const string LegacyName = "IdleGuard";
+
+        /// <summary>
+        /// Chuyển cài đặt, nhật ký và mục khởi động cùng Windows từ tên cũ (IdleGuard) sang tên mới.
+        /// Chỉ chạy một lần: khi thư mục dữ liệu mới chưa tồn tại.
+        /// </summary>
+        public static void MigrateLegacy()
+        {
+            try
+            {
+                string oldDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), LegacyName);
+                if (Directory.Exists(oldDir) && !Directory.Exists(Dir))
+                {
+                    Directory.CreateDirectory(Dir);
+                    foreach (string name in new[] { "settings.ini", "log.txt" })
+                    {
+                        string src = Path.Combine(oldDir, name);
+                        if (File.Exists(src)) File.Copy(src, Path.Combine(Dir, name), false);
+                    }
+                    Logger.Write("Đã chuyển dữ liệu từ " + oldDir);
+                }
+
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    if (k != null && k.GetValue(LegacyName) != null)
+                    {
+                        k.DeleteValue(LegacyName);
+                        k.SetValue(RunName, "\"" + System.Windows.Forms.Application.ExecutablePath + "\" --tray");
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.Write("Lỗi chuyển dữ liệu cũ: " + e.Message);
+            }
+        }
 
         public static Settings Load()
         {
@@ -73,7 +111,7 @@ namespace IdleGuard
         {
             Directory.CreateDirectory(Dir);
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("# IdleGuard settings");
+            sb.AppendLine("# AutoShutdown settings");
             sb.AppendLine("Enabled=" + Enabled);
             sb.AppendLine("TimeoutMinutes=" + TimeoutMinutes);
             sb.AppendLine("WarningSeconds=" + WarningSeconds);

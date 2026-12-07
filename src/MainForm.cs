@@ -4,7 +4,7 @@ using System.IO;
 using System.Text;
 using System.Windows.Forms;
 
-namespace IdleGuard
+namespace AutoShutdown
 {
     /// <summary>
     /// Cửa sổ chính theo bản thiết kế: 3 tab (Tổng quan / Hẹn giờ / Cài đặt)
@@ -53,7 +53,7 @@ namespace IdleGuard
         public MainForm(TrayApp app, Icon icon)
         {
             this.app = app;
-            Text = "IdleGuard";
+            Text = "AutoShutdown";
             Icon = icon;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -407,7 +407,7 @@ namespace IdleGuard
             clear.ForeColor = Theme.Danger;
             clear.Click += delegate
             {
-                if (MessageBox.Show(this, "Xóa toàn bộ nhật ký?", "IdleGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                if (MessageBox.Show(this, "Xóa toàn bộ nhật ký?", "AutoShutdown", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 {
                     try { File.WriteAllText(Settings.LogPath, "", Encoding.UTF8); } catch { }
                     LoadLog();

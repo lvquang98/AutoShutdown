@@ -1,4 +1,4 @@
-# IdleGuard
+# AutoShutdown
 
 > Ứng dụng nhỏ chạy dưới khay hệ thống Windows: **tự tắt máy, cho máy ngủ hoặc khóa máy khi không có ai sử dụng**, kèm **hẹn giờ tắt máy**. Gọn, không cần cài đặt, không cần quyền admin.
 
@@ -51,14 +51,14 @@
 
 **Yêu cầu:** Windows 10 hoặc 11. .NET Framework 4.x đã có sẵn trong Windows, không cần cài thêm gì.
 
-1. Tải `IdleGuard.exe` trong mục *Releases*, hoặc tự build (xem [Build từ mã nguồn](#build-từ-mã-nguồn)).
-2. Đặt file ở một thư mục cố định, ví dụ `%LOCALAPPDATA%\IdleGuard\`.
-3. Chạy `IdleGuard.exe`. Icon nút nguồn sẽ xuất hiện dưới khay hệ thống.
+1. Tải `AutoShutdown.exe` trong mục *Releases*, hoặc tự build (xem [Build từ mã nguồn](#build-từ-mã-nguồn)).
+2. Đặt file ở một thư mục cố định, ví dụ `%LOCALAPPDATA%\AutoShutdown\`.
+3. Chạy `AutoShutdown.exe`. Icon nút nguồn sẽ xuất hiện dưới khay hệ thống.
 4. Vào **Cài đặt** và bật **Mở cùng Windows** để app tự chạy mỗi lần bật máy.
 
 > App chỉ cho chạy **một bản** cùng lúc. Mở thêm lần nữa sẽ có thông báo app đang chạy.
 
-**Gỡ bỏ:** tắt *Mở cùng Windows*, chuột phải vào icon và chọn **Thoát app**, rồi xóa file `.exe` và thư mục `%APPDATA%\IdleGuard`.
+**Gỡ bỏ:** tắt *Mở cùng Windows*, chuột phải vào icon và chọn **Thoát app**, rồi xóa file `.exe` và thư mục `%APPDATA%\AutoShutdown`.
 
 ## Cách dùng
 
@@ -109,7 +109,7 @@
 ## Cấu trúc mã nguồn
 
 ```
-IdleGuard/
+AutoShutdown/
 ├── src/
 │   ├── Program.cs       Điểm vào; chỉ cho chạy 1 bản (Mutex); đọc tham số --tray
 │   ├── TrayApp.cs       Lõi: vòng kiểm tra mỗi giây, hẹn giờ, thực hiện hành động, menu khay
@@ -135,7 +135,7 @@ IdleGuard/
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-File kết quả: `bin\IdleGuard.exe`. Nếu app đang chạy thì phải **thoát** trước, vì Windows không cho ghi đè file `.exe` đang chạy.
+File kết quả: `bin\AutoShutdown.exe`. Nếu app đang chạy thì phải **thoát** trước, vì Windows không cho ghi đè file `.exe` đang chạy.
 
 Muốn dùng Visual Studio hay .NET SDK thì có thể tạo project WinForms nhắm .NET Framework 4.x, thêm toàn bộ file trong `src/` và tham chiếu `System.Windows.Forms`, `System.Drawing`.
 
@@ -143,8 +143,8 @@ Muốn dùng Visual Studio hay .NET SDK thì có thể tạo project WinForms nh
 
 | File | Nội dung |
 |---|---|
-| `%APPDATA%\IdleGuard\settings.ini` | Cài đặt, dạng `key=value` |
-| `%APPDATA%\IdleGuard\log.txt` | Nhật ký hoạt động |
+| `%APPDATA%\AutoShutdown\settings.ini` | Cài đặt, dạng `key=value` |
+| `%APPDATA%\AutoShutdown\log.txt` | Nhật ký hoạt động |
 
 ```ini
 Enabled=True              ; bật tự tắt khi không dùng
@@ -170,7 +170,7 @@ Mở màn Tổng quan. Nếu vòng đếm hiện *Đang chờ* thì dòng bên d
 App không ép đóng các app khác. Nếu có file chưa lưu, Windows sẽ dừng lại hỏi bạn.
 
 **App có gửi dữ liệu đi đâu không?**
-Không. App không kết nối mạng, mọi dữ liệu nằm trong `%APPDATA%\IdleGuard`.
+Không. App không kết nối mạng, mọi dữ liệu nằm trong `%APPDATA%\AutoShutdown`.
 
 ## Lộ trình
 

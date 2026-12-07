@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
 
-namespace IdleGuard
+namespace AutoShutdown
 {
     /// <summary>Control tự vẽ. BackColor = màu nền phía sau (để bo góc đẹp).</summary>
     internal abstract class DarkControl : Control

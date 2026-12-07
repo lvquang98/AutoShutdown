@@ -1,8 +1,8 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 
-namespace IdleGuard
+namespace AutoShutdown
 {
     /// <summary>Bảng màu, font và hàm vẽ dùng chung (theo bản thiết kế đã duyệt).</summary>
     internal static class Theme

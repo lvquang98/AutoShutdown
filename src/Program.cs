@@ -2,7 +2,7 @@
 using System.Threading;
 using System.Windows.Forms;
 
-namespace IdleGuard
+namespace AutoShutdown
 {
     internal static class Program
     {
@@ -11,15 +11,16 @@ namespace IdleGuard
         {
             bool startHidden = Array.Exists(args, delegate(string a) { return a.Equals("--tray", StringComparison.OrdinalIgnoreCase); });
             bool createdNew;
-            using (Mutex mutex = new Mutex(true, @"Local\IdleGuard_SingleInstance", out createdNew))
+            using (Mutex mutex = new Mutex(true, @"Local\AutoShutdown_SingleInstance", out createdNew))
             {
                 if (!createdNew)
                 {
-                    MessageBox.Show("IdleGuard đang chạy rồi (xem icon ở khay hệ thống).", "IdleGuard",
+                    MessageBox.Show("AutoShutdown đang chạy rồi (xem icon ở khay hệ thống).", "AutoShutdown",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 try { Native.SetProcessDPIAware(); } catch { }
+                Settings.MigrateLegacy();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e)

@@ -1,7 +1,7 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 
-namespace IdleGuard
+namespace AutoShutdown
 {
     internal static class Native
     {

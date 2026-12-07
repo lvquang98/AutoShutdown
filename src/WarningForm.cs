@@ -1,10 +1,10 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Media;
 using System.Windows.Forms;
 
-namespace IdleGuard
+namespace AutoShutdown
 {
     /// <summary>Cửa sổ đếm ngược trước khi tắt máy (không viền, bo góc, luôn nằm trên).</summary>
     internal sealed class WarningForm : Form
@@ -32,7 +32,7 @@ namespace IdleGuard
             total = remaining = seconds;
             startInputTick = Native.LastInputTick();
 
-            Text = "IdleGuard";
+            Text = "AutoShutdown";
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = true;
             TopMost = true;
