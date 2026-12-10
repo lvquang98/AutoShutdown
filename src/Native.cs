@@ -84,4 +84,78 @@ namespace AutoShutdown
             return status == 0 ? state : 0;
         }
     }
+
+    /// <summary>
+    /// Đọc/ghi "Sleep after" và "Hibernate after" của gói nguồn Windows đang dùng
+    /// (giống powercfg /change ...). Không cần quyền admin.
+    /// </summary>
+    internal static class PowerPlan
+    {
+        [DllImport("powrprof.dll")]
+        private static extern uint PowerGetActiveScheme(IntPtr userRootPowerKey, out IntPtr activePolicyGuid);
+        [DllImport("powrprof.dll")]
+        private static extern uint PowerReadACValueIndex(IntPtr rootPowerKey, ref Guid scheme, ref Guid subGroup, ref Guid setting, out uint value);
+        [DllImport("powrprof.dll")]
+        private static extern uint PowerWriteACValueIndex(IntPtr rootPowerKey, ref Guid scheme, ref Guid subGroup, ref Guid setting, uint value);
+        [DllImport("powrprof.dll")]
+        private static extern uint PowerWriteDCValueIndex(IntPtr rootPowerKey, ref Guid scheme, ref Guid subGroup, ref Guid setting, uint value);
+        [DllImport("powrprof.dll")]
+        private static extern uint PowerSetActiveScheme(IntPtr userRootPowerKey, ref Guid scheme);
+        [DllImport("powrprof.dll")]
+        [return: MarshalAs(UnmanagedType.U1)]
+        private static extern bool IsPwrHibernateAllowed();
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr LocalFree(IntPtr mem);
+
+        private static Guid SubSleep = new Guid("238c9fa8-0aad-41ed-83f4-97be242c8f20");
+        private static Guid StandbyIdle = new Guid("29f6c1db-86da-48c5-9fdb-f2b67b1f44da");
+        private static Guid HibernateIdle = new Guid("9d7815a6-7ee4-497e-8888-515a05f02364");
+
+        /// <summary>Máy có cho ngủ đông không (phần cứng hỗ trợ và đã bật powercfg /hibernate on).</summary>
+        public static bool HibernateAllowed
+        {
+            get { try { return IsPwrHibernateAllowed(); } catch { return false; } }
+        }
+
+        /// <summary>"Sleep after" khi cắm điện, phút (0 = không bao giờ, -1 = không đọc được).</summary>
+        public static int SleepAfterMinutes { get { return ReadMinutes(StandbyIdle); } }
+
+        /// <summary>"Hibernate after" khi cắm điện, phút (0 = không bao giờ, -1 = không đọc được).</summary>
+        public static int HibernateAfterMinutes { get { return ReadMinutes(HibernateIdle); } }
+
+        /// <summary>Đặt "Hibernate after" (cắm điện và dùng pin); 0 = không bao giờ. Ném lỗi nếu thất bại.</summary>
+        public static void SetHibernateAfterMinutes(int minutes)
+        {
+            Guid scheme = ActiveScheme();
+            uint seconds = (uint)Math.Max(0, minutes) * 60u;
+            Check(PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubSleep, ref HibernateIdle, seconds), "PowerWriteACValueIndex");
+            Check(PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubSleep, ref HibernateIdle, seconds), "PowerWriteDCValueIndex");
+            Check(PowerSetActiveScheme(IntPtr.Zero, ref scheme), "PowerSetActiveScheme");
+        }
+
+        private static int ReadMinutes(Guid setting)
+        {
+            try
+            {
+                Guid scheme = ActiveScheme();
+                uint seconds;
+                if (PowerReadACValueIndex(IntPtr.Zero, ref scheme, ref SubSleep, ref setting, out seconds) != 0) return -1;
+                return (int)(seconds / 60);
+            }
+            catch { return -1; }
+        }
+
+        private static Guid ActiveScheme()
+        {
+            IntPtr p;
+            Check(PowerGetActiveScheme(IntPtr.Zero, out p), "PowerGetActiveScheme");
+            try { return (Guid)Marshal.PtrToStructure(p, typeof(Guid)); }
+            finally { LocalFree(p); }
+        }
+
+        private static void Check(uint err, string api)
+        {
+            if (err != 0) throw new InvalidOperationException(api + " lỗi " + err + (err == 5 ? " (không đủ quyền)" : ""));
+        }
+    }
 }

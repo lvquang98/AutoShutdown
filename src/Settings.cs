@@ -25,6 +25,7 @@ namespace AutoShutdown
         public int ElectricityPrice = 3000;          // đ/kWh
         public int MonitorWatts = 25;                // GIGABYTE G27F ~25 W khi bật
         public int CpuMaxWatts = 65;                 // TDP CPU (i5-11400F: 65 W)
+        public int HibernateMinutes = 60;            // số phút dùng khi bật "ngủ đông khi máy ngủ lâu" (cài vào Windows)
 
         public static readonly string Dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AutoShutdown");
@@ -105,6 +106,7 @@ namespace AutoShutdown
                 s.ElectricityPrice = Clamp(GetInt(kv, "ElectricityPrice", s.ElectricityPrice), 100, 20000);
                 s.MonitorWatts = Clamp(GetInt(kv, "MonitorWatts", s.MonitorWatts), 0, 300);
                 s.CpuMaxWatts = Clamp(GetInt(kv, "CpuMaxWatts", s.CpuMaxWatts), 15, 400);
+                s.HibernateMinutes = Clamp(GetInt(kv, "HibernateMinutes", s.HibernateMinutes), 15, 1440);
             }
             catch (Exception e)
             {
@@ -133,6 +135,7 @@ namespace AutoShutdown
             sb.AppendLine("ElectricityPrice=" + ElectricityPrice);
             sb.AppendLine("MonitorWatts=" + MonitorWatts);
             sb.AppendLine("CpuMaxWatts=" + CpuMaxWatts);
+            sb.AppendLine("HibernateMinutes=" + HibernateMinutes);
             File.WriteAllText(FilePath, sb.ToString(), Encoding.UTF8);
         }
 

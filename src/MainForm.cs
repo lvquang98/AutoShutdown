@@ -51,6 +51,9 @@ namespace AutoShutdown
         private Stepper stTimeout;
         private Segmented segAction;
         private ToggleSwitch swAuto;
+        private ToggleSwitch swHibernate;
+        private Stepper stHibernate;
+        private Label lblHibernateSub;
 
         // Nâng cao
         private ToggleSwitch swPower, swHours;
@@ -312,12 +315,73 @@ namespace AutoShutdown
             RoundButton log = AddButton(p, "Xem nhật ký", "list", 30 + bw, 358, bw, 48);
             log.Click += delegate { ShowPage(PageLog); };
 
+            // Ngủ đông khi máy ngủ lâu: ghi thẳng vào cài đặt "Hibernate after" của Windows
+            int cw = W - 40;
+            CardPanel hib = AddCard(p, 20, 420, cw, 136);
+            hib.Separators.Add(74);
+            AddLabel(hib, "Ngủ đông khi máy ngủ lâu", Theme.F(15), Theme.Text, 16, 14, 330, 22);
+            lblHibernateSub = AddLabel(hib, "", Theme.F(13), Theme.Muted, 16, 38, cw - 100, 20);
+            swHibernate = AddSwitch(hib, cw - 16 - 52, 22);
+            AddLabel(hib, "Sau khi không dùng", Theme.F(15), Theme.Text, 16, 95, 220, 24);
+            stHibernate = AddStepper(hib, cw - 16 - 156, 89, 156);
+            stHibernate.Min = 15; stHibernate.Max = 720; stHibernate.Step = 15;
+            stHibernate.Format = FormatMinutes;
+            swHibernate.CheckedChanged += delegate
+            {
+                stHibernate.Enabled = swHibernate.Checked;
+                if (!loading) ApplyHibernate(swHibernate.Checked ? stHibernate.Value : 0);
+            };
+            stHibernate.ValueChanged += delegate
+            {
+                if (loading) return;
+                app.CurrentSettings.HibernateMinutes = stHibernate.Value;
+                app.SaveSettings();
+                if (swHibernate.Checked) ApplyHibernate(stHibernate.Value);
+            };
+
             IconBox ok = new IconBox("check");
             ok.IconColor = Theme.Accent;
             ok.Size = new Size(16, 16);
             ok.Location = new Point(20, PageH - 40);
             p.Controls.Add(ok);
             AddLabel(p, "Thay đổi được lưu ngay.", Theme.F(13), Theme.Muted, 42, PageH - 41, 300, 20);
+        }
+
+        /// <summary>Ghi "Hibernate after" vào gói nguồn Windows (0 = tắt), rồi đọc lại để hiển thị đúng.</summary>
+        private void ApplyHibernate(int minutes)
+        {
+            try
+            {
+                PowerPlan.SetHibernateAfterMinutes(minutes);
+                Logger.Write(minutes > 0 ? "Bật ngủ đông sau " + FormatMinutes(minutes) + " không dùng." : "Tắt ngủ đông tự động.");
+            }
+            catch (Exception ex)
+            {
+                Logger.Write("Lỗi đặt ngủ đông: " + ex.Message);
+                MessageBox.Show(this, "Không đổi được cài đặt ngủ đông của Windows.\n" + ex.Message, "AutoShutdown",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            LoadHibernateControls();
+        }
+
+        private void LoadHibernateControls()
+        {
+            bool prev = loading;
+            loading = true;
+            try
+            {
+                bool allowed = PowerPlan.HibernateAllowed;
+                int cur = PowerPlan.HibernateAfterMinutes;
+                int sleep = PowerPlan.SleepAfterMinutes;
+                swHibernate.Checked = cur > 0;
+                stHibernate.Value = cur > 0 ? cur : app.CurrentSettings.HibernateMinutes;
+                stHibernate.Enabled = cur > 0;
+                swHibernate.Enabled = allowed || cur > 0;
+                if (!allowed) lblHibernateSub.Text = "Máy chưa bật ngủ đông (powercfg /hibernate on)";
+                else if (sleep > 0) lblHibernateSub.Text = "Gần như không tốn điện · Windows ngủ sau " + FormatMinutes(sleep);
+                else lblHibernateSub.Text = "Gần như không tốn điện, mở lại vẫn còn nguyên app";
+            }
+            finally { loading = prev; }
         }
 
         private static string FormatMinutes(int v)
@@ -600,6 +664,7 @@ namespace AutoShutdown
                 stMonitor.Value = s.MonitorWatts;
             }
             finally { loading = false; }
+            LoadHibernateControls();
         }
 
         private void LoadScheduleControls()
