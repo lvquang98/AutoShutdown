@@ -124,6 +124,11 @@ namespace AutoShutdown
                         g.DrawRectangle(p, 4, 5, 16, 14);
                         g.DrawLine(p, 4, 9, 20, 9);
                         break;
+                    case "monitor":
+                        g.DrawRectangle(p, 3, 4, 18, 12);
+                        g.DrawLine(p, 12, 16, 12, 20);
+                        g.DrawLine(p, 8, 20, 16, 20);
+                        break;
                     case "bolt":
                         g.DrawPolygon(p, new[] { new PointF(13, 3), new PointF(5, 14), new PointF(11, 14), new PointF(10, 21), new PointF(18, 10), new PointF(12, 10) });
                         break;

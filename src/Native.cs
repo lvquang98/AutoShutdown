@@ -58,6 +58,32 @@ namespace AutoShutdown
         public const uint ES_DISPLAY_REQUIRED = 0x00000002;
         public const uint ES_AWAYMODE_REQUIRED = 0x00000040;
 
+        private const uint ES_CONTINUOUS = 0x80000000;
+
+        [DllImport("kernel32.dll")]
+        private static extern uint SetThreadExecutionState(uint esFlags);
+
+        /// <summary>
+        /// Giữ máy không tự ngủ / ngủ đông; màn hình vẫn tắt theo Windows. Trả về false nếu Windows từ chối.
+        /// Trạng thái gắn với luồng gọi nên phải gọi từ luồng giao diện; app thoát là tự hết hiệu lực.
+        /// </summary>
+        public static bool KeepSystemAwake(bool on)
+        {
+            return SetThreadExecutionState(on ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS) != 0;
+        }
+
+        private const int WM_SYSCOMMAND = 0x0112;
+        private const int SC_MONITORPOWER = 0xF170;
+
+        [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        /// <summary>Tắt màn hình ngay (máy vẫn chạy). Động chuột hoặc bấm phím là sáng lại.</summary>
+        public static void TurnOffDisplay(IntPtr hwnd)
+        {
+            PostMessage(hwnd, WM_SYSCOMMAND, new IntPtr(SC_MONITORPOWER), new IntPtr(2));
+        }
+
         /// <summary>Tick (ms) của lần cuối có thao tác chuột/bàn phím.</summary>
         public static uint LastInputTick()
         {

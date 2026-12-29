@@ -19,6 +19,7 @@ namespace AutoShutdown
         public bool UseActiveHours = false;         // chỉ tự tắt trong khung giờ
         public int ActiveFromHour = 23;
         public int ActiveToHour = 7;
+        public bool KeepAwake = false;               // giữ máy chạy: không ngủ, tạm ngưng tự tắt máy
         public bool ScheduleDaily = false;           // hẹn giờ tắt máy lặp lại mỗi ngày
         public int ScheduleHour = 23;
         public int ScheduleMinute = 0;
@@ -100,6 +101,7 @@ namespace AutoShutdown
                 s.UseActiveHours = GetBool(kv, "UseActiveHours", s.UseActiveHours);
                 s.ActiveFromHour = Clamp(GetInt(kv, "ActiveFromHour", s.ActiveFromHour), 0, 23);
                 s.ActiveToHour = Clamp(GetInt(kv, "ActiveToHour", s.ActiveToHour), 0, 23);
+                s.KeepAwake = GetBool(kv, "KeepAwake", s.KeepAwake);
                 s.ScheduleDaily = GetBool(kv, "ScheduleDaily", s.ScheduleDaily);
                 s.ScheduleHour = Clamp(GetInt(kv, "ScheduleHour", s.ScheduleHour), 0, 23);
                 s.ScheduleMinute = Clamp(GetInt(kv, "ScheduleMinute", s.ScheduleMinute), 0, 59);
@@ -129,6 +131,7 @@ namespace AutoShutdown
             sb.AppendLine("UseActiveHours=" + UseActiveHours);
             sb.AppendLine("ActiveFromHour=" + ActiveFromHour);
             sb.AppendLine("ActiveToHour=" + ActiveToHour);
+            sb.AppendLine("KeepAwake=" + KeepAwake);
             sb.AppendLine("ScheduleDaily=" + ScheduleDaily);
             sb.AppendLine("ScheduleHour=" + ScheduleHour);
             sb.AppendLine("ScheduleMinute=" + ScheduleMinute);

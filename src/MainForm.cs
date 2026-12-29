@@ -35,7 +35,7 @@ namespace AutoShutdown
         // Tổng quan
         private Ring ring;
         private Label lblHint, lblToggleSub;
-        private ToggleSwitch swEnabled;
+        private ToggleSwitch swEnabled, swKeepAwake;
         private RoundButton btnPause;
         private CardPanel bannerOverview;
         private Label lblBannerOverview;
@@ -193,25 +193,33 @@ namespace AutoShutdown
         {
             ring = new Ring();
             ring.BackColor = Theme.Bg;
-            ring.Location = new Point((W - 220) / 2, 16);
+            ring.Location = new Point((W - 220) / 2, 10);
             p.Controls.Add(ring);
 
-            lblHint = AddLabel(p, "", Theme.F(14), Theme.Text2, 20, 248, W - 40, 22);
+            lblHint = AddLabel(p, "", Theme.F(14), Theme.Text2, 20, 238, W - 40, 22);
             lblHint.TextAlign = ContentAlignment.MiddleCenter;
 
-            CardPanel card = AddCard(p, 20, 290, W - 40, 80);
-            AddLabel(card, "Tự tắt máy khi không dùng", Theme.Semi(16), Theme.Text, 18, 17, 320, 24);
-            lblToggleSub = AddLabel(card, "", Theme.F(13), Theme.Muted, 18, 44, 320, 20);
-            swEnabled = AddSwitch(card, W - 40 - 18 - 52, 25);
+            CardPanel card = AddCard(p, 20, 270, W - 40, 144);
+            card.Separators.Add(72);
+            AddLabel(card, "Tự tắt máy khi không dùng", Theme.Semi(16), Theme.Text, 18, 13, 320, 24);
+            lblToggleSub = AddLabel(card, "", Theme.F(13), Theme.Muted, 18, 40, 320, 20);
+            swEnabled = AddSwitch(card, W - 40 - 18 - 52, 21);
             swEnabled.CheckedChanged += delegate { app.SetEnabled(swEnabled.Checked); RefreshStatus(); };
 
-            int bw = (W - 40 - 10) / 2;
-            btnPause = AddButton(p, "Tạm dừng 1 giờ", "pause", 20, 386, bw, 52);
-            btnPause.Click += delegate { app.TogglePause(); RefreshStatus(); };
-            RoundButton btnSched = AddButton(p, "Hẹn giờ tắt", "clock", 30 + bw, 386, bw, 52);
-            btnSched.Click += delegate { ShowPage(PageSchedule); };
+            AddLabel(card, "Giữ máy chạy", Theme.Semi(16), Theme.Text, 18, 85, 320, 24);
+            AddLabel(card, "Máy không ngủ, app chạy tiếp khi màn hình tắt", Theme.F(13), Theme.Muted, 18, 112, 330, 20);
+            swKeepAwake = AddSwitch(card, W - 40 - 18 - 52, 93);
+            swKeepAwake.CheckedChanged += delegate { app.SetKeepAwake(swKeepAwake.Checked); RefreshStatus(); };
 
-            bannerOverview = AddScheduleBanner(p, 454, out lblBannerOverview);
+            int bw = (W - 40 - 10) / 2;
+            btnPause = AddButton(p, "Tạm dừng 1 giờ", "pause", 20, 426, bw, 48);
+            btnPause.Click += delegate { app.TogglePause(); RefreshStatus(); };
+            RoundButton btnSched = AddButton(p, "Hẹn giờ tắt", "clock", 30 + bw, 426, bw, 48);
+            btnSched.Click += delegate { ShowPage(PageSchedule); };
+            RoundButton btnScreen = AddButton(p, "Tắt màn hình ngay", "monitor", 20, 484, W - 40, 48);
+            btnScreen.Click += delegate { app.TurnOffScreen(); };
+
+            bannerOverview = AddScheduleBanner(p, 544, out lblBannerOverview);
         }
 
         private void BuildSchedule(Panel p)
@@ -700,7 +708,17 @@ namespace AutoShutdown
             long total = (long)s.TimeoutMinutes * 60;
             string act = Settings.ActionText(s.Action);
 
-            if (!s.Enabled)
+            if (s.KeepAwake)
+            {
+                ring.Progress = 1;
+                ring.RingColor = Theme.Accent;
+                ring.TopText = "Giữ máy chạy"; ring.Big = "Đang bật"; ring.BottomText = "";
+                ring.BigColor = Theme.Text;
+                lblHint.Text = app.NextScheduled.HasValue
+                    ? "Máy không ngủ, nhưng vẫn tắt theo hẹn giờ bên dưới."
+                    : "Máy không ngủ và không tự tắt. Màn hình vẫn tắt được.";
+            }
+            else if (!s.Enabled)
             {
                 ring.Progress = 0;
                 ring.TopText = ""; ring.Big = "Đang tắt"; ring.BottomText = "";
@@ -736,10 +754,13 @@ namespace AutoShutdown
             ring.Invalidate();
 
             if (swEnabled.Checked != s.Enabled) swEnabled.Checked = s.Enabled;
-            lblToggleSub.Text = "Sau " + FormatMinutes(s.TimeoutMinutes) + " · có báo trước " + s.WarningSeconds + " giây";
+            lblToggleSub.Text = s.KeepAwake && s.Enabled
+                ? "Tạm ngưng vì đang giữ máy chạy"
+                : "Sau " + FormatMinutes(s.TimeoutMinutes) + " · có báo trước " + s.WarningSeconds + " giây";
+            if (swKeepAwake.Checked != s.KeepAwake) swKeepAwake.Checked = s.KeepAwake;
             btnPause.Text = app.IsPaused ? "Tiếp tục" : "Tạm dừng 1 giờ";
             btnPause.IconKind = app.IsPaused ? "play" : "pause";
-            btnPause.Enabled = s.Enabled;
+            btnPause.Enabled = s.Enabled && !s.KeepAwake;
             btnPause.Invalidate();
 
             DateTime? next = app.NextScheduled;

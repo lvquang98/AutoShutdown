@@ -10,8 +10,10 @@ namespace AutoShutdown
         private Settings settings;
         private readonly NotifyIcon tray;
         private readonly Timer timer;
+        private readonly Timer screenOffDelay;
         private readonly ToolStripMenuItem miStatus;
         private readonly ToolStripMenuItem miPause;
+        private readonly ToolStripMenuItem miKeepAwake;
         private readonly ToolStripMenuItem miSchedule;
         private readonly ToolStripMenuItem miCancelSchedule;
         private readonly Icon iconOn;
@@ -73,6 +75,9 @@ namespace AutoShutdown
             ToolStripMenuItem miOpen = MenuItem("Mở AutoShutdown", delegate { ShowMain(AutoShutdown.MainForm.PageOverview); });
             miPause = MenuItem("Tạm dừng 1 giờ", delegate { TogglePause(); });
 
+            miKeepAwake = MenuItem("Giữ máy chạy", delegate { SetKeepAwake(!settings.KeepAwake); });
+            ToolStripMenuItem miScreenOff = MenuItem("Tắt màn hình ngay", delegate { TurnOffScreen(); });
+
             miSchedule = MenuItem("Hẹn giờ tắt máy", null);
             ToolStripDropDownMenu dd = (ToolStripDropDownMenu)miSchedule.DropDown;
             dd.Renderer = menu.Renderer;
@@ -101,6 +106,9 @@ namespace AutoShutdown
             menu.Items.Add(miPause);
             menu.Items.Add(miSchedule);
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(miKeepAwake);
+            menu.Items.Add(miScreenOff);
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(miExit);
             menu.Opening += delegate { RefreshUi(Native.IdleMilliseconds()); };
 
@@ -115,6 +123,19 @@ namespace AutoShutdown
 
             mainForm = new MainForm(this, iconOn);
 
+            // Chờ 1 giây rồi mới tắt màn hình, để cú nhả chuột sau khi bấm nút không làm màn hình sáng lại.
+            screenOffDelay = new Timer();
+            screenOffDelay.Interval = 1000;
+            screenOffDelay.Tick += delegate
+            {
+                screenOffDelay.Stop();
+                Logger.Write("Tắt màn hình.");
+                Native.TurnOffDisplay(mainForm.Handle);
+            };
+
+            if (settings.KeepAwake && !Native.KeepSystemAwake(true))
+                Logger.Write("Lỗi: Windows không nhận lệnh giữ máy chạy.");
+
             timer = new Timer();
             timer.Interval = 1000;
             timer.Tick += OnTick;
@@ -125,8 +146,10 @@ namespace AutoShutdown
 
             if (startHidden)
                 tray.ShowBalloonTip(3000, "AutoShutdown đang chạy",
-                    Settings.ActionText(settings.Action) + " sau " + settings.TimeoutMinutes +
-                    " phút không dùng. Bấm icon để mở.", ToolTipIcon.Info);
+                    (settings.KeepAwake
+                        ? "Đang giữ máy chạy, máy sẽ không ngủ."
+                        : Settings.ActionText(settings.Action) + " sau " + settings.TimeoutMinutes + " phút không dùng.") +
+                    " Bấm icon để mở.", ToolTipIcon.Info);
             else
                 ShowMain(AutoShutdown.MainForm.PageOverview);
         }
@@ -156,7 +179,7 @@ namespace AutoShutdown
                 else return;
             }
 
-            if (!settings.Enabled || IsPaused) return;
+            if (settings.KeepAwake || !settings.Enabled || IsPaused) return;
             if (idle < (uint)settings.TimeoutMinutes * 60000u) { lastBlockReason = null; return; }
 
             string reason = FindBlockReason();
@@ -364,6 +387,29 @@ namespace AutoShutdown
             RefreshUi(Native.IdleMilliseconds());
         }
 
+        /// <summary>
+        /// Giữ máy chạy: máy không ngủ và tạm ngưng tự tắt khi không dùng. Hẹn giờ tắt máy vẫn chạy.
+        /// Không đụng vào cài đặt nguồn của Windows, nên tắt đi là mọi thứ về như cũ.
+        /// </summary>
+        public void SetKeepAwake(bool on)
+        {
+            if (settings.KeepAwake == on) return;
+            if (!Native.KeepSystemAwake(on))
+            {
+                Logger.Write("Lỗi: Windows không nhận lệnh " + (on ? "giữ" : "thôi giữ") + " máy chạy.");
+                return;
+            }
+            settings.KeepAwake = on;
+            SaveSettings();
+            Logger.Write(on ? "Bật giữ máy chạy." : "Tắt giữ máy chạy.");
+        }
+
+        public void TurnOffScreen()
+        {
+            screenOffDelay.Stop();
+            screenOffDelay.Start();
+        }
+
         public void NotifyHidden()
         {
             if (hiddenTipShown) return;
@@ -386,11 +432,12 @@ namespace AutoShutdown
 
         private void RefreshUi(uint idleMs)
         {
-            bool active = settings.Enabled && !IsPaused;
+            bool active = settings.Enabled && !IsPaused && !settings.KeepAwake;
             tray.Icon = active ? iconOn : iconOff;
 
             string state;
-            if (!settings.Enabled) state = "Tự tắt máy đang tắt";
+            if (settings.KeepAwake) state = "Đang giữ máy chạy";
+            else if (!settings.Enabled) state = "Tự tắt máy đang tắt";
             else if (IsPaused) state = "Tạm dừng đến " + pausedUntil.ToString("HH:mm");
             else if (lastBlockReason != null) state = "Đang chờ: " + lastBlockReason;
             else
@@ -401,7 +448,8 @@ namespace AutoShutdown
             }
             miStatus.Text = state;
             miPause.Text = IsPaused ? "Tiếp tục ngay" : "Tạm dừng 1 giờ";
-            miPause.Enabled = settings.Enabled;
+            miPause.Enabled = settings.Enabled && !settings.KeepAwake;
+            miKeepAwake.Text = settings.KeepAwake ? "Thôi giữ máy chạy" : "Giữ máy chạy";
 
             DateTime? next = NextScheduled;
             miSchedule.Text = next.HasValue
@@ -424,6 +472,8 @@ namespace AutoShutdown
         {
             Logger.Write("Thoát.");
             timer.Stop();
+            screenOffDelay.Stop();
+            Native.KeepSystemAwake(false);
             Energy.Dispose();
             if (warning != null) warning.Close();
             mainForm.ReallyClose = true;
