@@ -52,7 +52,7 @@ namespace AutoShutdown
         private Segmented segAction;
         private ToggleSwitch swAuto;
         private ToggleSwitch swHibernate;
-        private Stepper stHibernate;
+        private Stepper stHibernate, stSleep;
         private Label lblHibernateSub;
 
         // Nâng cao
@@ -313,25 +313,33 @@ namespace AutoShutdown
             adv.Title = "Tùy chọn nâng cao";
             adv.Sub = "Không tắt khi xem video, app ngoại lệ, khung giờ, thời gian báo trước";
             adv.BackColor = Theme.Bg;
-            adv.SetBounds(20, 264, W - 40, 80);
+            adv.SetBounds(20, 262, W - 40, 78);
             adv.Click += delegate { ShowPage(PageAdvanced); };
             p.Controls.Add(adv);
 
             int bw = (W - 40 - 10) / 2;
-            RoundButton test = AddButton(p, "Thử cảnh báo", "bell", 20, 358, bw, 48);
+            RoundButton test = AddButton(p, "Thử cảnh báo", "bell", 20, 350, bw, 44);
             test.Click += delegate { app.ShowWarning(true); };
-            RoundButton log = AddButton(p, "Xem nhật ký", "list", 30 + bw, 358, bw, 48);
+            RoundButton log = AddButton(p, "Xem nhật ký", "list", 30 + bw, 350, bw, 44);
             log.Click += delegate { ShowPage(PageLog); };
 
-            // Ngủ đông khi máy ngủ lâu: ghi thẳng vào cài đặt "Hibernate after" của Windows
+            // Máy ngủ sau / ngủ đông khi máy ngủ lâu: ghi thẳng vào "Sleep after" và "Hibernate after" của Windows
             int cw = W - 40;
-            CardPanel hib = AddCard(p, 20, 420, cw, 136);
-            hib.Separators.Add(74);
-            AddLabel(hib, "Ngủ đông khi máy ngủ lâu", Theme.F(15), Theme.Text, 16, 14, 330, 22);
-            lblHibernateSub = AddLabel(hib, "", Theme.F(13), Theme.Muted, 16, 38, cw - 100, 20);
-            swHibernate = AddSwitch(hib, cw - 16 - 52, 22);
-            AddLabel(hib, "Sau khi không dùng", Theme.F(15), Theme.Text, 16, 95, 220, 24);
-            stHibernate = AddStepper(hib, cw - 16 - 156, 89, 156);
+            CardPanel hib = AddCard(p, 20, 404, cw, 184);
+            hib.Separators.Add(58);
+            hib.Separators.Add(126);
+            AddLabel(hib, "Máy ngủ sau (cắm điện)", Theme.F(15), Theme.Text, 16, 17, 210, 24);
+            stSleep = AddStepper(hib, cw - 16 - 190, 11, 190);
+            stSleep.Max = int.MaxValue;   // Windows có thể đang đặt giá trị ngoài danh sách, vẫn hiện đúng
+            stSleep.Format = delegate(int v) { return v == 0 ? "Không bao giờ" : FormatMinutes(v); };
+            stSleep.StepFunc = NextSleepChoice;
+            stSleep.ValueChanged += delegate { if (!loading) ApplySleep(stSleep.Value); };
+
+            AddLabel(hib, "Ngủ đông khi máy ngủ lâu", Theme.F(15), Theme.Text, 16, 69, 330, 22);
+            lblHibernateSub = AddLabel(hib, "", Theme.F(13), Theme.Muted, 16, 93, cw - 100, 20);
+            swHibernate = AddSwitch(hib, cw - 16 - 52, 77);
+            AddLabel(hib, "Sau khi không dùng", Theme.F(15), Theme.Text, 16, 143, 220, 24);
+            stHibernate = AddStepper(hib, cw - 16 - 156, 137, 156);
             stHibernate.Min = 15; stHibernate.Max = 720; stHibernate.Step = 15;
             stHibernate.Format = FormatMinutes;
             swHibernate.CheckedChanged += delegate
@@ -350,9 +358,43 @@ namespace AutoShutdown
             IconBox ok = new IconBox("check");
             ok.IconColor = Theme.Accent;
             ok.Size = new Size(16, 16);
-            ok.Location = new Point(20, PageH - 40);
+            ok.Location = new Point(20, PageH - 24);
             p.Controls.Add(ok);
-            AddLabel(p, "Thay đổi được lưu ngay.", Theme.F(13), Theme.Muted, 42, PageH - 41, 300, 20);
+            AddLabel(p, "Thay đổi được lưu ngay.", Theme.F(13), Theme.Muted, 42, PageH - 25, 300, 20);
+        }
+
+        // Các mức giống trong Settings của Windows; 0 = không bao giờ, nằm sau mức dài nhất.
+        private static readonly int[] SleepChoices = { 1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 60, 120, 180, 240, 300 };
+
+        private static int NextSleepChoice(int v, int dir)
+        {
+            int last = SleepChoices[SleepChoices.Length - 1];
+            if (dir > 0)
+            {
+                if (v == 0) return 0;
+                foreach (int c in SleepChoices) if (c > v) return c;
+                return 0;
+            }
+            if (v == 0) return last;
+            for (int i = SleepChoices.Length - 1; i >= 0; i--) if (SleepChoices[i] < v) return SleepChoices[i];
+            return v;
+        }
+
+        /// <summary>Ghi "Sleep after" khi cắm điện vào gói nguồn Windows (0 = không bao giờ), rồi đọc lại để hiển thị đúng.</summary>
+        private void ApplySleep(int minutes)
+        {
+            try
+            {
+                PowerPlan.SetSleepAfterMinutes(minutes);
+                Logger.Write(minutes > 0 ? "Đặt máy ngủ sau " + FormatMinutes(minutes) + " (cắm điện)." : "Đặt máy không bao giờ ngủ (cắm điện).");
+            }
+            catch (Exception ex)
+            {
+                Logger.Write("Lỗi đặt thời gian ngủ: " + ex.Message);
+                MessageBox.Show(this, "Không đổi được thời gian ngủ của Windows.\n" + ex.Message, "AutoShutdown",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            LoadHibernateControls();
         }
 
         /// <summary>Ghi "Hibernate after" vào gói nguồn Windows (0 = tắt), rồi đọc lại để hiển thị đúng.</summary>
@@ -381,12 +423,13 @@ namespace AutoShutdown
                 bool allowed = PowerPlan.HibernateAllowed;
                 int cur = PowerPlan.HibernateAfterMinutes;
                 int sleep = PowerPlan.SleepAfterMinutes;
+                stSleep.Enabled = sleep >= 0;
+                stSleep.Value = Math.Max(0, sleep);
                 swHibernate.Checked = cur > 0;
                 stHibernate.Value = cur > 0 ? cur : app.CurrentSettings.HibernateMinutes;
                 stHibernate.Enabled = cur > 0;
                 swHibernate.Enabled = allowed || cur > 0;
                 if (!allowed) lblHibernateSub.Text = "Máy chưa bật ngủ đông (powercfg /hibernate on)";
-                else if (sleep > 0) lblHibernateSub.Text = "Gần như không tốn điện · Windows ngủ sau " + FormatMinutes(sleep);
                 else lblHibernateSub.Text = "Gần như không tốn điện, mở lại vẫn còn nguyên app";
             }
             finally { loading = prev; }

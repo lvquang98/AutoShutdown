@@ -159,6 +159,15 @@ namespace AutoShutdown
             Check(PowerSetActiveScheme(IntPtr.Zero, ref scheme), "PowerSetActiveScheme");
         }
 
+        /// <summary>Đặt "Sleep after" khi cắm điện (giống powercfg /change standby-timeout-ac); 0 = không bao giờ. Ném lỗi nếu thất bại.</summary>
+        public static void SetSleepAfterMinutes(int minutes)
+        {
+            Guid scheme = ActiveScheme();
+            uint seconds = (uint)Math.Max(0, minutes) * 60u;
+            Check(PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubSleep, ref StandbyIdle, seconds), "PowerWriteACValueIndex");
+            Check(PowerSetActiveScheme(IntPtr.Zero, ref scheme), "PowerSetActiveScheme");
+        }
+
         private static int ReadMinutes(Guid setting)
         {
             try
