@@ -26,6 +26,8 @@ namespace AutoShutdown
         private DateTime pausedUntil = DateTime.MinValue;
         private string lastBlockReason;
         private bool hiddenTipShown;
+        private DateTime lastTickAt = DateTime.UtcNow;
+        private DateTime? resumedAt;          // máy vừa thức dậy mà chưa ai chạm chuột/phím
 
         // ---- Hẹn giờ tắt máy ----
         private DateTime? oneShotAt;          // hẹn một lần (sau N phút / lúc HH:mm)
@@ -37,6 +39,25 @@ namespace AutoShutdown
         public bool IsPaused { get { return DateTime.Now < pausedUntil; } }
         public DateTime PausedUntil { get { return pausedUntil; } }
         public string BlockReason { get { return lastBlockReason; } }
+
+        /// <summary>Tự tắt máy hoặc Giữ máy chạy đang bật: máy không ngủ, hai mục Ngủ / Ngủ đông bị khóa.</summary>
+        public bool HoldsAwake { get { return settings.Enabled || settings.KeepAwake; } }
+
+        /// <summary>
+        /// Số mili-giây không dùng máy. Bộ đếm của Windows tính cả lúc máy ngủ, nên khi máy vừa thức dậy
+        /// thì đếm lại từ đầu, để không báo tắt máy ngay.
+        /// </summary>
+        public uint IdleMs
+        {
+            get
+            {
+                uint idle = Native.IdleMilliseconds();
+                if (!resumedAt.HasValue) return idle;
+                double since = Math.Max(0, (DateTime.UtcNow - resumedAt.Value).TotalMilliseconds);
+                if (idle <= since) { resumedAt = null; return idle; }
+                return (uint)since;
+            }
+        }
 
         /// <summary>Thời điểm hẹn tắt máy gần nhất, null nếu không hẹn.</summary>
         public DateTime? NextScheduled
@@ -110,7 +131,7 @@ namespace AutoShutdown
             menu.Items.Add(miScreenOff);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(miExit);
-            menu.Opening += delegate { RefreshUi(Native.IdleMilliseconds()); };
+            menu.Opening += delegate { RefreshUi(IdleMs); };
 
             tray = new NotifyIcon();
             tray.ContextMenuStrip = menu;
@@ -133,8 +154,7 @@ namespace AutoShutdown
                 Native.TurnOffDisplay(mainForm.Handle);
             };
 
-            if (settings.KeepAwake && !Native.KeepSystemAwake(true))
-                Logger.Write("Lỗi: Windows không nhận lệnh giữ máy chạy.");
+            ApplyAwake();
 
             timer = new Timer();
             timer.Interval = 1000;
@@ -166,8 +186,12 @@ namespace AutoShutdown
 
         private void OnTick(object sender, EventArgs e)
         {
-            uint idle = Native.IdleMilliseconds();
-            Energy.Tick(idle);
+            DateTime now = DateTime.UtcNow;
+            if ((now - lastTickAt).TotalSeconds > 30) resumedAt = now;   // đồng hồ đứng lâu = máy vừa ngủ dậy
+            lastTickAt = now;
+
+            Energy.Tick(Native.IdleMilliseconds());
+            uint idle = IdleMs;
             RefreshUi(idle);
 
             if (warning != null) return;
@@ -179,7 +203,7 @@ namespace AutoShutdown
                 else return;
             }
 
-            if (settings.KeepAwake || !settings.Enabled || IsPaused) return;
+            if (!settings.Enabled || IsPaused) return;
             if (idle < (uint)settings.TimeoutMinutes * 60000u) { lastBlockReason = null; return; }
 
             string reason = FindBlockReason();
@@ -200,7 +224,7 @@ namespace AutoShutdown
 
             if (settings.RespectPowerRequests)
             {
-                uint f = Native.SystemExecutionFlags();
+                uint f = Native.OtherExecutionFlags(HoldsAwake);
                 if ((f & Native.ES_DISPLAY_REQUIRED) != 0) return "có app đang giữ màn hình (xem video?)";
                 if ((f & (Native.ES_SYSTEM_REQUIRED | Native.ES_AWAYMODE_REQUIRED)) != 0)
                     return "có app đang giữ máy thức (tải file?)";
@@ -261,7 +285,7 @@ namespace AutoShutdown
             Logger.Write("Hẹn giờ: Tắt máy lúc " + oneShotAt.Value.ToString("HH:mm dd/MM"));
             tray.ShowBalloonTip(2500, "Đã hẹn giờ",
                 "Tắt máy lúc " + oneShotAt.Value.ToString("HH:mm") + ".", ToolTipIcon.Info);
-            RefreshUi(Native.IdleMilliseconds());
+            RefreshUi(IdleMs);
         }
 
         public void ScheduleAt(int hour, int minute, bool daily)
@@ -280,7 +304,7 @@ namespace AutoShutdown
                 oneShotAt = NextOccurrence(hour, minute, DateTime.Now);
                 Logger.Write("Hẹn giờ một lần lúc " + oneShotAt.Value.ToString("HH:mm dd/MM"));
             }
-            RefreshUi(Native.IdleMilliseconds());
+            RefreshUi(IdleMs);
         }
 
         public void CancelSchedule()
@@ -293,7 +317,7 @@ namespace AutoShutdown
                 SaveSettings();
             }
             if (had) Logger.Write("Hủy hẹn giờ.");
-            RefreshUi(Native.IdleMilliseconds());
+            RefreshUi(IdleMs);
         }
 
         // ------------------------------------------------------------------ cảnh báo + thực hiện
@@ -353,13 +377,17 @@ namespace AutoShutdown
             try { settings.Save(); } catch (Exception ex) { Logger.Write("Lỗi lưu settings: " + ex.Message); }
             nextDailyAt = NextOccurrence(settings.ScheduleHour, settings.ScheduleMinute, DateTime.Now);
             lastBlockReason = null;
-            RefreshUi(Native.IdleMilliseconds());
+            RefreshUi(IdleMs);
         }
 
+        /// <summary>Tự tắt máy khi không dùng. Bật thì máy thức đến giờ tắt, và Giữ máy chạy tự tắt.</summary>
         public void SetEnabled(bool on)
         {
             if (settings.Enabled == on) return;
             settings.Enabled = on;
+            if (on) settings.KeepAwake = false;
+            pausedUntil = DateTime.MinValue;
+            ApplyAwake();
             SaveSettings();
             Logger.Write(on ? "Bật tự tắt máy." : "Tắt tự tắt máy.");
         }
@@ -368,24 +396,27 @@ namespace AutoShutdown
         {
             pausedUntil = IsPaused ? DateTime.MinValue : DateTime.Now.AddHours(1);
             Logger.Write(IsPaused ? "Tạm dừng đến " + pausedUntil.ToString("HH:mm") : "Tiếp tục.");
-            RefreshUi(Native.IdleMilliseconds());
+            RefreshUi(IdleMs);
         }
 
         /// <summary>
-        /// Giữ máy chạy: máy không ngủ và tạm ngưng tự tắt khi không dùng. Hẹn giờ tắt máy vẫn chạy.
-        /// Không đụng vào cài đặt nguồn của Windows, nên tắt đi là mọi thứ về như cũ.
+        /// Giữ máy chạy: máy không ngủ và không tự tắt, nên Tự tắt máy tự tắt theo (tắt Giữ máy chạy không bật lại).
+        /// Hẹn giờ tắt máy vẫn chạy. Không đụng vào cài đặt nguồn của Windows, nên tắt đi là mọi thứ về như cũ.
         /// </summary>
         public void SetKeepAwake(bool on)
         {
             if (settings.KeepAwake == on) return;
-            if (!Native.KeepSystemAwake(on))
-            {
-                Logger.Write("Lỗi: Windows không nhận lệnh " + (on ? "giữ" : "thôi giữ") + " máy chạy.");
-                return;
-            }
             settings.KeepAwake = on;
+            if (on) { settings.Enabled = false; pausedUntil = DateTime.MinValue; }
+            ApplyAwake();
             SaveSettings();
             Logger.Write(on ? "Bật giữ máy chạy." : "Tắt giữ máy chạy.");
+        }
+
+        private void ApplyAwake()
+        {
+            if (!Native.KeepSystemAwake(HoldsAwake))
+                Logger.Write("Lỗi: Windows không nhận lệnh " + (HoldsAwake ? "giữ" : "thôi giữ") + " máy thức.");
         }
 
         public void TurnOffScreen()
@@ -416,7 +447,7 @@ namespace AutoShutdown
 
         private void RefreshUi(uint idleMs)
         {
-            bool active = settings.Enabled && !IsPaused && !settings.KeepAwake;
+            bool active = settings.Enabled && !IsPaused;
             tray.Icon = active ? iconOn : iconOff;
 
             string state;
@@ -432,7 +463,7 @@ namespace AutoShutdown
             }
             miStatus.Text = state;
             miPause.Text = IsPaused ? "Tiếp tục ngay" : "Tạm dừng 1 giờ";
-            miPause.Enabled = settings.Enabled && !settings.KeepAwake;
+            miPause.Enabled = settings.Enabled;
             miKeepAwake.Text = settings.KeepAwake ? "Thôi giữ máy chạy" : "Giữ máy chạy";
 
             DateTime? next = NextScheduled;

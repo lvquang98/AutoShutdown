@@ -39,8 +39,8 @@
 | **Cảnh báo đếm ngược** | Cửa sổ luôn nằm trên cùng, có âm báo. Động vào chuột/bàn phím hoặc bấm *Tôi vẫn đang dùng* là hủy. |
 | **Không tắt nhầm** | Bỏ qua khi đang xem video hoặc tải file (có app giữ máy thức), khi các app ngoại lệ đang chạy, hoặc ngoài khung giờ đã chọn. |
 | **Điện năng** | Công suất đang dùng (màn hình / card đồ họa / CPU / còn lại), thời gian bật máy, số kWh và tiền điện theo ngày, tuần, tháng. Ước tính điện tiết kiệm được nhờ tự tắt máy. |
-| **Máy ngủ sau** | Chọn sau bao lâu không dùng thì Windows cho máy ngủ khi cắm điện, từ 1 phút đến 5 giờ hoặc *Không bao giờ*. Ghi thẳng vào cài đặt *Sleep after* của Windows. |
-| **Ngủ đông khi máy ngủ lâu** | Công tắc bật/tắt ngay trong app: máy đã ngủ thì sau X phút tự chuyển sang ngủ đông, gần như không tốn điện. Ghi thẳng vào cài đặt *Hibernate after* của Windows. |
+| **Giữ máy chạy** | Máy không ngủ và không tự tắt. Luôn ngược với *Tự tắt máy*: bật cái này thì cái kia tắt. |
+| **Ngủ sau / Ngủ đông sau** | Chọn sau bao lâu không dùng thì Windows cho máy ngủ (khi cắm điện) và ngủ đông, từ 1 phút đến 5 giờ hoặc *Không bao giờ*. Ghi thẳng vào *Sleep after* và *Hibernate after* của Windows. Chỉ có tác dụng khi *Tự tắt máy* và *Giữ máy chạy* đều tắt. |
 | **Tạm dừng 1 giờ** | Tạm ngưng nhanh từ cửa sổ chính hoặc menu khay. |
 | **Mở cùng Windows** | Tự chạy ẩn dưới khay khi đăng nhập. |
 | **Nhật ký** | Ghi lại mọi lần tắt máy, hủy, bỏ qua và đổi cài đặt. |
@@ -75,10 +75,16 @@
 
 **Bốn màn hình chính:**
 
-- **Tổng quan:** vòng đếm thời gian còn lại, công tắc bật/tắt tính năng, nút tạm dừng và hẹn giờ.
+- **Tổng quan:** kéo nút trên viền vòng tròn để chỉnh thời gian tự tắt (một vòng là 1 giờ, mỗi nấc 5 phút, tối đa 10 giờ), công tắc *Tự tắt máy* và *Giữ máy chạy*, thời gian ngủ và ngủ đông, nút tạm dừng và tắt màn hình.
 - **Hẹn giờ:** sáu nút đặt nhanh, hoặc chọn giờ cố định. Ô chọn giờ đổi bằng mũi tên hoặc lăn chuột, phút đổi theo bước 5 phút.
 - **Điện năng:** công suất hiện tại, thời gian bật, điện tiêu thụ và tiền điện của hôm nay / tuần này / tháng này, cùng phần tiết kiệm nhờ tự tắt máy.
-- **Cài đặt:** thời gian chờ và mở cùng Windows. *Ngoại lệ và cảnh báo* chứa các trường hợp không tắt máy, thời gian báo trước và nút thử cảnh báo. *Chế độ ngủ của Windows* chứa thời gian ngủ và ngủ đông.
+- **Cài đặt:** các trường hợp không tắt máy, khung giờ, thời gian báo trước, nút thử cảnh báo, mở cùng Windows và nhật ký.
+
+| Tự tắt máy | Giữ máy chạy | Máy sẽ |
+|---|---|---|
+| Bật | Tắt | Thức đến giờ rồi tắt. Ngủ và ngủ đông bị khóa |
+| Tắt | Bật | Không ngủ, không tự tắt. Ngủ và ngủ đông bị khóa |
+| Tắt | Tắt | Không tự tắt, chỉ ngủ và ngủ đông theo giờ đã đặt |
 
 > **Hẹn giờ khác chế độ không dùng máy:** khi đến giờ hẹn, động chuột **không** hủy được lệnh tắt, vì có thể bạn vẫn đang ngồi dùng máy. Muốn hủy thì phải bấm nút trên cửa sổ đếm ngược.
 
@@ -107,8 +113,10 @@
 | Đo thời gian không dùng | `GetLastInputInfo` (user32), so với `GetTickCount` |
 | Phát hiện xem video / tải file | `CallNtPowerInformation(SystemExecutionState)`: cờ `ES_DISPLAY_REQUIRED`, `ES_SYSTEM_REQUIRED`, `ES_AWAYMODE_REQUIRED`. Không cần quyền admin |
 | Tắt máy | `shutdown.exe /s /t 0`, **không** dùng `/f` nên Windows vẫn hỏi lưu file chưa lưu |
-| Máy ngủ sau | `PowerWriteACValueIndex` cho *Sleep after* (giống `powercfg /change standby-timeout-ac`, 0 = không bao giờ). Không đổi thời gian ngủ khi chạy pin |
-| Ngủ đông khi máy ngủ lâu | `PowerWriteACValueIndex` / `PowerWriteDCValueIndex` cho *Hibernate after* của gói nguồn đang dùng (giống `powercfg /change hibernate-timeout-ac`). Không cần quyền admin. Tắt công tắc = đặt về 0 (không bao giờ) |
+| Giữ máy thức | `SetThreadExecutionState(ES_SYSTEM_REQUIRED)` khi bật *Tự tắt máy* hoặc *Giữ máy chạy*. App nhả ra trong lúc kiểm tra app khác có giữ máy thức không, để không nhầm chính mình |
+| Máy vừa thức dậy | Bộ đếm của Windows tính cả lúc máy ngủ, nên app đếm lại từ đầu khi máy thức dậy |
+| Ngủ sau | `PowerWriteACValueIndex` cho *Sleep after* (giống `powercfg /change standby-timeout-ac`, 0 = không bao giờ). Không đổi thời gian ngủ khi chạy pin |
+| Ngủ đông sau | `PowerWriteACValueIndex` / `PowerWriteDCValueIndex` cho *Hibernate after* của gói nguồn đang dùng (giống `powercfg /change hibernate-timeout-ac`). Không cần quyền admin. 0 = không bao giờ |
 | Mở cùng Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, chạy với tham số `--tray` |
 | Hẹn giờ bị lỡ | Nếu máy đang ngủ hoặc tắt lúc tới giờ hẹn và đã trễ hơn 5 phút thì bỏ qua lần đó, để mở máy lên không bị tắt ngay |
 
@@ -144,7 +152,7 @@ AutoShutdown/
 │   ├── MainForm.cs      Cửa sổ chính: Tổng quan / Hẹn giờ / Điện năng / Cài đặt (+ các trang con, Nhật ký)
 │   ├── EnergyMeter.cs   Ước tính công suất, cộng dồn kWh theo ngày, đọc GPU (nvidia-smi), theo dõi màn hình
 │   ├── WarningForm.cs   Cửa sổ cảnh báo đếm ngược
-│   ├── Widgets.cs       Control tự vẽ: RoundButton, ToggleSwitch, Ring, Segmented, Stepper, TimeSpinner, StackBar…
+│   ├── Widgets.cs       Control tự vẽ: RoundButton, ToggleSwitch, TimeDial, Segmented, Stepper, TimeSpinner, StackBar…
 │   ├── Theme.cs         Bảng màu, font, hàm vẽ bo góc và icon nét
 │   ├── Settings.cs      Đọc/ghi settings.ini, khởi động cùng Windows, Logger
 │   └── Native.cs        P/Invoke: idle time, trạng thái nguồn, thanh tiêu đề tối
@@ -192,16 +200,15 @@ ScheduleMinute=0
 ElectricityPrice=3000     ; giá điện (đ/kWh)
 MonitorWatts=25           ; công suất màn hình khi bật (W)
 CpuMaxWatts=65            ; TDP của CPU (W)
-HibernateMinutes=60       ; số phút nhớ cho công tắc ngủ đông (trạng thái bật/tắt lấy từ Windows)
 ```
 
 ## Câu hỏi thường gặp
 
 **Máy không tự tắt dù đã quá thời gian?**
-Mở màn Tổng quan. Nếu vòng đếm hiện *Đang chờ* thì dòng bên dưới ghi lý do. Thường là có app đang giữ máy thức (trình duyệt có tab video, app tải file…). Bạn có thể tắt tùy chọn *Không tắt khi xem video, tải file* trong **Cài đặt → Ngoại lệ và cảnh báo**. Muốn biết app nào đang giữ máy thức thì chạy `powercfg /requests` trong cửa sổ PowerShell mở bằng quyền admin.
+Mở màn Tổng quan. Nếu vòng tròn màu cam thì dòng bên dưới ghi lý do. Thường là có app đang giữ máy thức (trình duyệt có tab video, app tải file…). Bạn có thể tắt tùy chọn *Không tắt khi xem video, tải file* trong **Cài đặt**. Muốn biết app nào đang giữ máy thức thì chạy `powercfg /requests` trong cửa sổ PowerShell mở bằng quyền admin.
 
-**Máy tự ngủ trước khi app kịp tắt?**
-Khi máy ngủ, app cũng dừng nên không đếm tiếp được. Trong **Cài đặt → Chế độ ngủ của Windows**, hãy đặt *Ngủ sau* dài hơn *Tự tắt máy sau* (hoặc *Không bao giờ*). Cách khác là bật *Ngủ đông*: máy ngủ một lúc sẽ tự chuyển sang ngủ đông.
+**Máy có ngủ trước khi app kịp tắt không?**
+Không. Khi bật *Tự tắt máy*, app giữ máy thức đến giờ tắt. Nếu bạn tự cho máy ngủ thì app dừng theo, và đếm lại từ đầu khi máy thức dậy.
 
 **Lệnh tắt máy chạy rồi nhưng máy vẫn bật?**
 App không ép đóng các app khác. Nếu có file chưa lưu, Windows sẽ dừng lại hỏi bạn.

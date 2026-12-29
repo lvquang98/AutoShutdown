@@ -16,14 +16,13 @@ namespace AutoShutdown
         public bool UseActiveHours = false;         // chỉ tự tắt trong khung giờ
         public int ActiveFromHour = 23;
         public int ActiveToHour = 7;
-        public bool KeepAwake = false;               // giữ máy chạy: không ngủ, tạm ngưng tự tắt máy
+        public bool KeepAwake = false;               // giữ máy chạy: không ngủ, không tự tắt (không bao giờ bật cùng Enabled)
         public bool ScheduleDaily = false;           // hẹn giờ tắt máy lặp lại mỗi ngày
         public int ScheduleHour = 23;
         public int ScheduleMinute = 0;
         public int ElectricityPrice = 3000;          // đ/kWh
         public int MonitorWatts = 25;                // GIGABYTE G27F ~25 W khi bật
         public int CpuMaxWatts = 65;                 // TDP CPU (i5-11400F: 65 W)
-        public int HibernateMinutes = 60;            // số phút dùng khi bật "ngủ đông khi máy ngủ lâu" (cài vào Windows)
 
         public static readonly string Dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AutoShutdown");
@@ -102,7 +101,9 @@ namespace AutoShutdown
                 s.ElectricityPrice = Clamp(GetInt(kv, "ElectricityPrice", s.ElectricityPrice), 100, 20000);
                 s.MonitorWatts = Clamp(GetInt(kv, "MonitorWatts", s.MonitorWatts), 0, 300);
                 s.CpuMaxWatts = Clamp(GetInt(kv, "CpuMaxWatts", s.CpuMaxWatts), 15, 400);
-                s.HibernateMinutes = Clamp(GetInt(kv, "HibernateMinutes", s.HibernateMinutes), 15, 1440);
+
+                // Bản cũ cho bật cả hai, khi đó Giữ máy chạy được ưu tiên.
+                if (s.KeepAwake) s.Enabled = false;
 
                 // Bản cũ cho chọn Ngủ / Ngủ đông / Khóa máy; nay app chỉ tắt máy. Máy đang đặt kiểu khác thì tắt
                 // phần tự động đi, để không bỗng dưng bị tắt máy sau khi cập nhật. Save() không ghi lại khóa này nữa.
@@ -143,7 +144,6 @@ namespace AutoShutdown
             sb.AppendLine("ElectricityPrice=" + ElectricityPrice);
             sb.AppendLine("MonitorWatts=" + MonitorWatts);
             sb.AppendLine("CpuMaxWatts=" + CpuMaxWatts);
-            sb.AppendLine("HibernateMinutes=" + HibernateMinutes);
             File.WriteAllText(FilePath, sb.ToString(), Encoding.UTF8);
         }
 

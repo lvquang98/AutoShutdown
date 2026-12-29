@@ -133,36 +133,115 @@ namespace AutoShutdown
         }
     }
 
-    // ------------------------------------------------------------------ vòng tiến trình
-    internal sealed class Ring : DarkControl
+    // ------------------------------------------------------------------ vòng chỉnh giờ
+    /// <summary>
+    /// Kéo nút trên viền để chỉnh số phút. Một vòng là 60 phút như kim phút: qua đỉnh thì cộng / trừ một giờ.
+    /// ValueChanged chạy khi thả chuột.
+    /// </summary>
+    internal sealed class TimeDial : DarkControl
     {
-        public float Progress;
-        public Color RingColor = Theme.Accent;
-        public string TopText = "", Big = "", BottomText = "";
+        public const int Min = 5, Max = 600, Snap = 5;
+        private const float R = 98, Thick = 12;
+        private int minutes;
+        private double raw;            // vị trí con trỏ tính bằng phút, có thể vượt quá Min / Max
+        private int startMinutes;
+        public Color ArcColor = Theme.Accent;
         public Color BigColor = Theme.Text;
+        public string TopText = "", BottomText = "";
+        public Func<int, string> Format = delegate(int v) { return v.ToString(); };
+        public event EventHandler ValueChanged;
 
-        public Ring() { Size = new Size(220, 220); }
+        public TimeDial() { Size = new Size(228, 228); }
+
+        public bool Dragging { get; private set; }
+
+        /// <summary>Đang kéo thì bỏ qua giá trị gán từ ngoài.</summary>
+        public int Minutes
+        {
+            get { return minutes; }
+            set { if (!Dragging) minutes = value; }
+        }
+
+        private PointF At(double min, float radius)
+        {
+            double a = min / 60.0 * 2 * Math.PI;
+            return new PointF((float)(Width / 2f + radius * Math.Sin(a)), (float)(Height / 2f - radius * Math.Cos(a)));
+        }
+
+        private bool OnRim(Point p)
+        {
+            double dx = p.X - Width / 2f, dy = p.Y - Height / 2f, d = Math.Sqrt(dx * dx + dy * dy);
+            return d > R - 26 && d < R + 20;
+        }
+
+        private void MoveTo(Point p)
+        {
+            double at = Math.Atan2(p.X - Width / 2f, Height / 2f - p.Y) / (2 * Math.PI) * 60;
+            double d = (at - raw) % 60;
+            if (d < 0) d += 60;
+            if (d > 30) d -= 60;
+            raw += d;
+            if (raw > Max + 60) raw -= 60;          // kéo quá đầu nhiều vòng thì lùi lại không phải quay hết
+            if (raw < Min - 60) raw += 60;
+            minutes = Math.Max(Min, Math.Min(Max, (int)Math.Round(raw / Snap) * Snap));
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && OnRim(e.Location))
+            {
+                startMinutes = minutes;
+                raw = minutes;
+                Dragging = true;
+                MoveTo(e.Location);
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (Dragging) MoveTo(e.Location);
+            else Cursor = OnRim(e.Location) ? Cursors.Hand : Cursors.Default;
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e) { EndDrag(); base.OnMouseUp(e); }
+        protected override void OnMouseCaptureChanged(EventArgs e) { if (!Capture) EndDrag(); base.OnMouseCaptureChanged(e); }
+
+        private void EndDrag()
+        {
+            if (!Dragging) return;
+            Dragging = false;
+            EventHandler h = ValueChanged;
+            if (minutes != startMinutes && h != null) h(this, EventArgs.Empty);
+        }
 
         protected override void Draw(Graphics g)
         {
-            float w = 12;
-            RectangleF r = new RectangleF(w / 2 + 1, w / 2 + 1, Width - w - 2, Height - w - 2);
-            using (Pen bg = new Pen(Theme.Line, w)) g.DrawEllipse(bg, r);
-            if (Progress > 0.002f)
-            {
-                using (Pen p = new Pen(RingColor, w))
+            RectangleF r = new RectangleF(Width / 2f - R, Height / 2f - R, R * 2, R * 2);
+            // Từ một giờ trở lên thì cả vòng có nền màu đậm, để biết đã qua vòng đầu.
+            using (Pen bg = new Pen(minutes >= 60 ? Theme.Blend(ArcColor, BackColor, 0.42f) : Theme.Line, Thick)) g.DrawEllipse(bg, r);
+            for (int m = 0; m < 60; m += 5)
+                using (Pen p = new Pen(m % 15 == 0 ? Theme.Muted : Theme.Line2, 2))
+                    g.DrawLine(p, At(m, m % 15 == 0 ? 80 : 84), At(m, 87));
+            if (minutes % 60 > 0)
+                using (Pen p = new Pen(ArcColor, Thick))
                 {
                     p.StartCap = p.EndCap = LineCap.Round;
-                    g.DrawArc(p, r, -90, 360f * Math.Min(1f, Progress));
+                    g.DrawArc(p, r, -90, minutes % 60 * 6f);
                 }
-            }
+            PointF k = At(minutes, R);
+            using (SolidBrush b = new SolidBrush(ArcColor)) g.FillEllipse(b, k.X - 15, k.Y - 15, 30, 30);
+            using (SolidBrush b = new SolidBrush(Theme.Text)) g.FillEllipse(b, k.X - 11, k.Y - 11, 22, 22);
+
             using (Font fs = Theme.F(13))
-            using (Font fb = Theme.Bold(Big.Length > 5 ? 34 : 52))
+            using (Font fb = Theme.Bold(28))
             {
                 float cy = Height / 2f;
-                CenterText(g, TopText, fs, Theme.Muted, new RectangleF(0, cy - 52, Width, 20));
-                CenterText(g, Big, fb, BigColor, new RectangleF(0, cy - 34, Width, 68));
-                CenterText(g, BottomText, fs, Theme.Muted, new RectangleF(0, cy + 34, Width, 20));
+                CenterText(g, TopText, fs, Theme.Muted, new RectangleF(0, cy - 40, Width, 20));
+                CenterText(g, Format(minutes), fb, BigColor, new RectangleF(0, cy - 20, Width, 40));
+                CenterText(g, BottomText, fs, Theme.Muted, new RectangleF(0, cy + 21, Width, 20));
             }
         }
     }
@@ -283,6 +362,7 @@ namespace AutoShutdown
         public int Min = 0, Max = 100, Step = 1;
         public Func<int, string> Format = delegate(int v) { return v.ToString(); };
         public Func<int, int, int> StepFunc;   // (giá trị, hướng ±1) -> giá trị mới (tuỳ chọn)
+        public string LockedText;              // chữ hiện thay giá trị khi bị khóa (Enabled = false)
         private int value;
         public event EventHandler ValueChanged;
 
@@ -302,13 +382,13 @@ namespace AutoShutdown
             Point m = PointToClient(MousePosition);
             DrawBtn(g, Minus, "−", Hover && Minus.Contains(m));
             DrawBtn(g, Plus, "+", Hover && Plus.Contains(m));
-            CenterText(g, Format(value), Font, Theme.Text, new RectangleF(Height, 0, Width - Height * 2, Height));
+            CenterText(g, Enabled || LockedText == null ? Format(value) : LockedText, Font, Enabled ? Theme.Text : Theme.Muted, new RectangleF(Height, 0, Width - Height * 2, Height));
         }
 
         private void DrawBtn(Graphics g, RectangleF r, string s, bool hot)
         {
             Theme.FillRound(g, hot ? Theme.Lighten(BackColor, 0.06f) : Color.Empty, Theme.Line2, r, 9);
-            using (Font f = Theme.F(18)) CenterText(g, s, f, Theme.Text2, new RectangleF(r.X, r.Y - 1, r.Width, r.Height));
+            using (Font f = Theme.F(18)) CenterText(g, s, f, Enabled ? Theme.Text2 : Theme.Blend(Theme.Muted, BackColor, 0.5f), new RectangleF(r.X, r.Y - 1, r.Width, r.Height));
         }
 
         protected override void OnMouseMove(MouseEventArgs e) { Invalidate(); base.OnMouseMove(e); }
@@ -323,6 +403,8 @@ namespace AutoShutdown
         protected override void OnMouseDoubleClick(MouseEventArgs e) { OnMouseClick(e); }
 
         protected override void OnMouseWheel(MouseEventArgs e) { Bump(e.Delta > 0 ? 1 : -1); base.OnMouseWheel(e); }
+
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
 
         private void Bump(int dir)
         {
@@ -392,33 +474,6 @@ namespace AutoShutdown
             Invalidate();
             EventHandler h = Changed;
             if (h != null) h(this, EventArgs.Empty);
-        }
-    }
-
-    // ------------------------------------------------------------------ hàng bấm được (tiêu đề + mô tả + ›)
-    /// <summary>Đặt trong một CardPanel, giữa hai đường kẻ, nên không tự vẽ viền hay bo góc.</summary>
-    internal sealed class RowButton : DarkControl
-    {
-        private string sub = "";
-        public string Title = "";
-        public string Sub { get { return sub; } set { sub = value; Invalidate(); } }
-
-        public RowButton() { Cursor = Cursors.Hand; }
-
-        protected override void Draw(Graphics g)
-        {
-            if (Hover) g.Clear(Theme.Lighten(BackColor, 0.04f));
-            using (Font ft = Theme.F(15))
-            using (Font fs = Theme.F(13))
-            using (SolidBrush bt = new SolidBrush(Theme.Text))
-            using (SolidBrush bs = new SolidBrush(Theme.Muted))
-            using (StringFormat one = new StringFormat(StringFormatFlags.NoWrap))
-            {
-                one.Trimming = StringTrimming.EllipsisCharacter;
-                g.DrawString(Title, ft, bt, 15, 13);
-                g.DrawString(sub, fs, bs, new RectangleF(15, 37, Width - 60, 22), one);
-            }
-            Theme.Icon(g, "right", new RectangleF(Width - 34, (Height - 18) / 2f, 18, 18), Theme.Muted);
         }
     }
 

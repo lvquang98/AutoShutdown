@@ -100,11 +100,18 @@ namespace AutoShutdown
         /// Cờ EXECUTION_STATE toàn hệ thống. Video player / trình duyệt đang phát video
         /// thường giữ ES_DISPLAY_REQUIRED; app tải file, render... giữ ES_SYSTEM_REQUIRED.
         /// </summary>
-        public static uint SystemExecutionFlags()
+        /// <param name="holding">App đang tự giữ máy thức: nhả ra trong lúc đọc rồi giữ lại, để không nhầm chính mình
+        /// là app khác. Giữ lại cũng đặt lại bộ đếm ngủ của Windows, nên máy không kịp ngủ xen vào.</param>
+        public static uint OtherExecutionFlags(bool holding)
         {
-            uint state;
-            uint status = CallNtPowerInformation(SystemExecutionState, IntPtr.Zero, 0, out state, 4);
-            return status == 0 ? state : 0;
+            if (holding) KeepSystemAwake(false);
+            try
+            {
+                uint state;
+                uint status = CallNtPowerInformation(SystemExecutionState, IntPtr.Zero, 0, out state, 4);
+                return status == 0 ? state : 0;
+            }
+            finally { if (holding) KeepSystemAwake(true); }
         }
     }
 
