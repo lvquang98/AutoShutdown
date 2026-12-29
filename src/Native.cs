@@ -16,9 +16,6 @@ namespace AutoShutdown
         private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
 
         [DllImport("user32.dll")]
-        public static extern bool LockWorkStation();
-
-        [DllImport("user32.dll")]
         public static extern bool SetProcessDPIAware();
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]

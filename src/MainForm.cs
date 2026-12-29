@@ -12,7 +12,7 @@ namespace AutoShutdown
     /// </summary>
     internal sealed class MainForm : Form
     {
-        public const int PageOverview = 0, PageSchedule = 1, PageSettings = 2, PageAdvanced = 3, PageLog = 4, PageEnergy = 5;
+        public const int PageOverview = 0, PageSchedule = 1, PageSettings = 2, PageAdvanced = 3, PageLog = 4, PageEnergy = 5, PageSleep = 6, PagePrice = 7;
         private const int W = 480, PageTop = 64, PageH = 620;
         private static readonly int[] NavPages = { PageOverview, PageSchedule, PageEnergy, PageSettings };
         private static readonly System.Globalization.CultureInfo Vi = new System.Globalization.CultureInfo("vi-VN");
@@ -21,7 +21,7 @@ namespace AutoShutdown
         private readonly TrayApp app;
         private readonly Timer refresh;
         private readonly Segmented nav;
-        private readonly Panel[] pages = new Panel[6];
+        private readonly Panel[] pages = new Panel[8];
 
         // Điện năng
         private Label lblWatts, lblWattsNote, lblMonW, lblGpuW, lblCpuW, lblRestW, lblGpuName;
@@ -49,13 +49,16 @@ namespace AutoShutdown
 
         // Cài đặt
         private Stepper stTimeout;
-        private Segmented segAction;
+        private RowButton rowExceptions, rowSleep;
         private ToggleSwitch swAuto;
         private ToggleSwitch swHibernate;
         private Stepper stHibernate, stSleep;
-        private Label lblHibernateSub;
+        private Label lblHibernateSub, lblSleepNote;
+        private CardPanel cardSleep;
 
-        // Nâng cao
+        // Ngoại lệ và cảnh báo
+        private CardPanel cardExceptions, cardWarn;
+        private Panel hoursRange;
         private ToggleSwitch swPower, swHours;
         private TextBox txtExclude;
         private Stepper stFrom, stTo, stWarn;
@@ -100,6 +103,8 @@ namespace AutoShutdown
             BuildSchedule(pages[PageSchedule]);
             BuildSettings(pages[PageSettings]);
             BuildAdvanced(pages[PageAdvanced]);
+            BuildSleep(pages[PageSleep]);
+            BuildPrice(pages[PagePrice]);
             BuildLog(pages[PageLog]);
             BuildEnergy(pages[PageEnergy]);
 
@@ -270,12 +275,15 @@ namespace AutoShutdown
 
         private void BuildSettings(Panel p)
         {
-            CardPanel card = AddCard(p, 20, 20, W - 40, 230);
-            card.Separators.Add(66);
-            card.Separators.Add(168);
+            int cw = W - 40;
+            CardPanel card = AddCard(p, 20, 20, cw, 280);
+            card.Separators.Add(72);
+            card.Separators.Add(144);
+            card.Separators.Add(216);
 
-            AddLabel(card, "Tắt khi không dùng sau", Theme.F(15), Theme.Text, 16, 21, 220, 24);
-            stTimeout = AddStepper(card, W - 40 - 16 - 156, 15, 156);
+            AddLabel(card, "Tự tắt máy sau", Theme.F(15), Theme.Text, 16, 13, 220, 24);
+            AddLabel(card, "Khi không dùng máy", Theme.F(13), Theme.Muted, 16, 38, 220, 20);
+            stTimeout = AddStepper(card, cw - 16 - 156, 18, 156);
             stTimeout.Min = 1;
             stTimeout.Max = 600;
             stTimeout.Format = FormatMinutes;
@@ -286,22 +294,11 @@ namespace AutoShutdown
             };
             stTimeout.ValueChanged += delegate { if (!loading) { app.CurrentSettings.TimeoutMinutes = stTimeout.Value; app.SaveSettings(); } };
 
-            AddLabel(card, "Khi hết giờ thì", Theme.F(15), Theme.Text, 16, 80, 220, 24);
-            segAction = new Segmented();
-            segAction.Items = new[] { "Tắt máy", "Ngủ (Sleep)", "Khóa máy" };
-            segAction.BackColor = Theme.Card;
-            segAction.SetBounds(16, 112, W - 40 - 32, 46);
-            card.Controls.Add(segAction);
-            segAction.SelectedChanged += delegate
-            {
-                if (loading) return;
-                IdleAction[] map = { IdleAction.Shutdown, IdleAction.Sleep, IdleAction.Lock };
-                app.CurrentSettings.Action = map[segAction.SelectedIndex];
-                app.SaveSettings();
-            };
+            rowExceptions = AddRow(card, "Ngoại lệ và cảnh báo", 73, PageAdvanced);
+            rowSleep = AddRow(card, "Chế độ ngủ của Windows", 145, PageSleep);
 
-            AddLabel(card, "Mở cùng Windows", Theme.F(15), Theme.Text, 16, 186, 220, 24);
-            swAuto = AddSwitch(card, W - 40 - 16 - 52, 183);
+            AddLabel(card, "Mở cùng Windows", Theme.F(15), Theme.Text, 16, 236, 220, 24);
+            swAuto = AddSwitch(card, cw - 16 - 52, 233);
             swAuto.CheckedChanged += delegate
             {
                 if (loading) return;
@@ -309,42 +306,57 @@ namespace AutoShutdown
                 catch (Exception ex) { Logger.Write("Lỗi đặt khởi động cùng Windows: " + ex.Message); }
             };
 
-            RowButton adv = new RowButton();
-            adv.Title = "Tùy chọn nâng cao";
-            adv.Sub = "Không tắt khi xem video, app ngoại lệ, khung giờ, thời gian báo trước";
-            adv.BackColor = Theme.Bg;
-            adv.SetBounds(20, 262, W - 40, 78);
-            adv.Click += delegate { ShowPage(PageAdvanced); };
-            p.Controls.Add(adv);
-
-            int bw = (W - 40 - 10) / 2;
-            RoundButton test = AddButton(p, "Thử cảnh báo", "bell", 20, 350, bw, 44);
-            test.Click += delegate { app.ShowWarning(true); };
-            RoundButton log = AddButton(p, "Xem nhật ký", "list", 30 + bw, 350, bw, 44);
+            IconBox ok = new IconBox("check");
+            ok.IconColor = Theme.Accent;
+            ok.Size = new Size(16, 16);
+            ok.Location = new Point(20, PageH - 34);
+            p.Controls.Add(ok);
+            AddLabel(p, "Thay đổi được lưu ngay.", Theme.F(13), Theme.Muted, 42, PageH - 35, 200, 20);
+            RoundButton log = AddButton(p, "Xem nhật ký", "list", W - 20 - 134, PageH - 44, 134, 36);
+            log.Border = Color.Empty;
+            log.ForeColor = Theme.Text2;
+            log.Font = Theme.Semi(13);
             log.Click += delegate { ShowPage(PageLog); };
+        }
 
-            // Máy ngủ sau / ngủ đông khi máy ngủ lâu: ghi thẳng vào "Sleep after" và "Hibernate after" của Windows
+        private RowButton AddRow(CardPanel card, string title, int y, int page)
+        {
+            RowButton r = new RowButton();
+            r.Title = title;
+            r.BackColor = Theme.Card;
+            r.SetBounds(1, y, card.Width - 2, 71);
+            r.Click += delegate { ShowPage(page); };
+            card.Controls.Add(r);
+            return r;
+        }
+
+        /// <summary>Máy ngủ sau / ngủ đông: ghi thẳng vào "Sleep after" và "Hibernate after" của Windows.</summary>
+        private void BuildSleep(Panel p)
+        {
+            AddBack(p, "Chế độ ngủ của Windows", PageSettings);
             int cw = W - 40;
-            CardPanel hib = AddCard(p, 20, 404, cw, 184);
-            hib.Separators.Add(58);
-            hib.Separators.Add(126);
-            AddLabel(hib, "Máy ngủ sau (cắm điện)", Theme.F(15), Theme.Text, 16, 17, 210, 24);
-            stSleep = AddStepper(hib, cw - 16 - 190, 11, 190);
+            cardSleep = AddCard(p, 20, 64, cw, 208);
+            cardSleep.Separators.Add(72);
+            cardSleep.Separators.Add(144);
+
+            AddLabel(cardSleep, "Ngủ sau", Theme.F(15), Theme.Text, 16, 13, 180, 24);
+            AddLabel(cardSleep, "Khi cắm điện", Theme.F(13), Theme.Muted, 16, 38, 180, 20);
+            stSleep = AddStepper(cardSleep, cw - 16 - 190, 18, 190);
             stSleep.Max = int.MaxValue;   // Windows có thể đang đặt giá trị ngoài danh sách, vẫn hiện đúng
             stSleep.Format = delegate(int v) { return v == 0 ? "Không bao giờ" : FormatMinutes(v); };
             stSleep.StepFunc = NextSleepChoice;
             stSleep.ValueChanged += delegate { if (!loading) ApplySleep(stSleep.Value); };
 
-            AddLabel(hib, "Ngủ đông khi máy ngủ lâu", Theme.F(15), Theme.Text, 16, 69, 330, 22);
-            lblHibernateSub = AddLabel(hib, "", Theme.F(13), Theme.Muted, 16, 93, cw - 100, 20);
-            swHibernate = AddSwitch(hib, cw - 16 - 52, 77);
-            AddLabel(hib, "Sau khi không dùng", Theme.F(15), Theme.Text, 16, 143, 220, 24);
-            stHibernate = AddStepper(hib, cw - 16 - 156, 137, 156);
+            AddLabel(cardSleep, "Ngủ đông", Theme.F(15), Theme.Text, 16, 85, 220, 24);
+            lblHibernateSub = AddLabel(cardSleep, "", Theme.F(13), Theme.Muted, 16, 110, cw - 100, 20);
+            swHibernate = AddSwitch(cardSleep, cw - 16 - 52, 93);
+
+            AddLabel(cardSleep, "Ngủ đông sau", Theme.F(15), Theme.Text, 16, 164, 220, 24);
+            stHibernate = AddStepper(cardSleep, cw - 16 - 156, 158, 156);
             stHibernate.Min = 15; stHibernate.Max = 720; stHibernate.Step = 15;
             stHibernate.Format = FormatMinutes;
             swHibernate.CheckedChanged += delegate
             {
-                stHibernate.Enabled = swHibernate.Checked;
                 if (!loading) ApplyHibernate(swHibernate.Checked ? stHibernate.Value : 0);
             };
             stHibernate.ValueChanged += delegate
@@ -355,12 +367,7 @@ namespace AutoShutdown
                 if (swHibernate.Checked) ApplyHibernate(stHibernate.Value);
             };
 
-            IconBox ok = new IconBox("check");
-            ok.IconColor = Theme.Accent;
-            ok.Size = new Size(16, 16);
-            ok.Location = new Point(20, PageH - 24);
-            p.Controls.Add(ok);
-            AddLabel(p, "Thay đổi được lưu ngay.", Theme.F(13), Theme.Muted, 42, PageH - 25, 300, 20);
+            lblSleepNote = AddLabel(p, "Đây là cài đặt của Windows, vẫn chạy khi app đang tắt.", Theme.F(13), Theme.Muted, 20, 284, cw, 20);
         }
 
         // Các mức giống trong Settings của Windows; 0 = không bao giờ, nằm sau mức dài nhất.
@@ -428,9 +435,13 @@ namespace AutoShutdown
                 swHibernate.Checked = cur > 0;
                 stHibernate.Value = cur > 0 ? cur : app.CurrentSettings.HibernateMinutes;
                 stHibernate.Enabled = cur > 0;
+                cardSleep.Height = cur > 0 ? 208 : 144;   // tắt ngủ đông thì ẩn dòng "Ngủ đông sau"
+                lblSleepNote.Top = cardSleep.Bottom + 12;
+                rowSleep.Sub = (sleep < 0 ? "Không đọc được thời gian ngủ" : (sleep == 0 ? "Không bao giờ ngủ" : "Ngủ sau " + FormatMinutes(sleep))) +
+                               " · " + (cur > 0 ? "ngủ đông sau " + FormatMinutes(cur) : "ngủ đông tắt");
                 swHibernate.Enabled = allowed || cur > 0;
                 if (!allowed) lblHibernateSub.Text = "Máy chưa bật ngủ đông (powercfg /hibernate on)";
-                else lblHibernateSub.Text = "Gần như không tốn điện, mở lại vẫn còn nguyên app";
+                else lblHibernateSub.Text = "Gần như không tốn điện, mở lại vẫn còn app";
             }
             finally { loading = prev; }
         }
@@ -442,37 +453,35 @@ namespace AutoShutdown
             return (v / 60) + " giờ " + (v % 60) + "p";
         }
 
-        private RoundButton AddBack(Panel p, string title)
+        private void AddBack(Panel p, string title, int target)
         {
-            RoundButton back = AddButton(p, "Cài đặt", "left", 12, 12, 112, 36);
+            RoundButton back = AddButton(p, "", "left", 12, 14, 36, 36);
             back.Border = Color.Empty;
             back.ForeColor = Theme.Text2;
-            back.Click += delegate { ShowPage(PageSettings); };
-            AddLabel(p, title, Theme.Semi(18), Theme.Text, 20, 58, 400, 28);
-            return back;
+            back.AccessibleName = "Quay lại";
+            back.Click += delegate { ShowPage(target); };
+            AddLabel(p, title, Theme.Semi(18), Theme.Text, 50, 18, 400, 28);
         }
 
         private void BuildAdvanced(Panel p)
         {
-            AddBack(p, "Tùy chọn nâng cao");
+            AddBack(p, "Ngoại lệ và cảnh báo", PageSettings);
             int cw = W - 40;
-            CardPanel card = AddCard(p, 20, 98, cw, 352);
-            card.Separators.Add(74);
-            card.Separators.Add(170);
-            card.Separators.Add(284);
+            CardPanel card = cardExceptions = AddCard(p, 20, 64, cw, 284);
+            card.Separators.Add(64);
+            card.Separators.Add(160);
 
-            AddLabel(card, "Không tắt khi xem video / tải file", Theme.F(15), Theme.Text, 16, 14, 330, 22);
-            AddLabel(card, "Có app đang giữ cho máy thức", Theme.F(13), Theme.Muted, 16, 38, 330, 20);
-            swPower = AddSwitch(card, cw - 16 - 52, 22);
+            AddLabel(card, "Không tắt khi xem video, tải file", Theme.F(15), Theme.Text, 16, 21, 330, 22);
+            swPower = AddSwitch(card, cw - 16 - 52, 17);
             swPower.CheckedChanged += delegate { if (!loading) { app.CurrentSettings.RespectPowerRequests = swPower.Checked; app.SaveSettings(); } };
 
-            AddLabel(card, "Không tắt khi các app này đang chạy", Theme.F(15), Theme.Text, 16, 86, 360, 22);
+            AddLabel(card, "Không tắt khi app này đang chạy", Theme.F(15), Theme.Text, 16, 76, 360, 22);
             CardPanel host = new CardPanel();
             host.Fill = Theme.Bg;
             host.Border = Theme.Line2;
             host.Radius = 9;
             host.BackColor = Theme.Bg;
-            host.SetBounds(16, 116, cw - 32, 40);
+            host.SetBounds(16, 106, cw - 32, 40);
             card.Controls.Add(host);
             txtExclude = new TextBox();
             txtExclude.BorderStyle = BorderStyle.None;
@@ -484,17 +493,21 @@ namespace AutoShutdown
             txtExclude.HandleCreated += delegate { Native.SetCueBanner(txtExclude.Handle, "Ví dụ: obs64, steam"); };
             txtExclude.TextChanged += delegate { if (!loading) { app.CurrentSettings.ExcludedProcesses = txtExclude.Text.Trim(); app.SaveSettings(); } };
 
-            AddLabel(card, "Chỉ tự tắt trong khung giờ", Theme.F(15), Theme.Text, 16, 186, 300, 22);
-            swHours = AddSwitch(card, cw - 16 - 52, 182);
+            AddLabel(card, "Chỉ tự tắt trong khung giờ", Theme.F(15), Theme.Text, 16, 181, 300, 22);
+            swHours = AddSwitch(card, cw - 16 - 52, 177);
             swHours.CheckedChanged += delegate
             {
-                stFrom.Enabled = stTo.Enabled = swHours.Checked;
+                LayoutExceptions();
                 if (!loading) { app.CurrentSettings.UseActiveHours = swHours.Checked; app.SaveSettings(); }
             };
-            AddLabel(card, "Từ", Theme.F(14), Theme.Muted, 16, 234, 30, 22);
-            stFrom = AddStepper(card, 48, 228, 140);
-            AddLabel(card, "đến", Theme.F(14), Theme.Muted, 204, 234, 36, 22);
-            stTo = AddStepper(card, 242, 228, 140);
+            hoursRange = new Panel();
+            hoursRange.BackColor = Theme.Card;
+            hoursRange.SetBounds(16, 224, cw - 32, 44);
+            card.Controls.Add(hoursRange);
+            AddLabel(hoursRange, "Từ", Theme.F(14), Theme.Muted, 0, 8, 30, 22);
+            stFrom = AddStepper(hoursRange, 36, 2, 140);
+            AddLabel(hoursRange, "đến", Theme.F(14), Theme.Muted, 214, 8, 36, 22);
+            stTo = AddStepper(hoursRange, cw - 32 - 140, 2, 140);
             foreach (Stepper s in new[] { stFrom, stTo })
             {
                 s.Min = 0; s.Max = 23;
@@ -504,27 +517,41 @@ namespace AutoShutdown
             stFrom.ValueChanged += delegate { if (!loading) { app.CurrentSettings.ActiveFromHour = stFrom.Value; app.SaveSettings(); } };
             stTo.ValueChanged += delegate { if (!loading) { app.CurrentSettings.ActiveToHour = stTo.Value; app.SaveSettings(); } };
 
-            AddLabel(card, "Báo trước khi tắt", Theme.F(15), Theme.Text, 16, 306, 200, 22);
-            stWarn = AddStepper(card, cw - 16 - 150, 300, 150);
+            cardWarn = AddCard(p, 20, 360, cw, 124);
+            AddLabel(cardWarn, "Báo trước khi tắt", Theme.F(15), Theme.Text, 16, 21, 200, 22);
+            stWarn = AddStepper(cardWarn, cw - 16 - 150, 14, 150);
             stWarn.Min = 10; stWarn.Max = 300; stWarn.Step = 10;
             stWarn.Format = delegate(int v) { return v + " giây"; };
             stWarn.ValueChanged += delegate { if (!loading) { app.CurrentSettings.WarningSeconds = stWarn.Value; app.SaveSettings(); } };
+            RoundButton test = AddButton(cardWarn, "Thử cảnh báo", "bell", 16, 64, cw - 32, 44);
+            test.Click += delegate { app.ShowWarning(true); };
+        }
 
-            // Điện năng: giá điện + công suất màn hình
-            CardPanel card2 = AddCard(p, 20, 462, cw, 128);
-            card2.Separators.Add(64);
-            AddLabel(card2, "Giá điện", Theme.F(15), Theme.Text, 16, 21, 200, 22);
-            stPrice = AddStepper(card2, cw - 16 - 180, 14, 180);
+        /// <summary>Chỉ hiện dòng chọn giờ khi bật khung giờ; thẻ bên dưới dời theo.</summary>
+        private void LayoutExceptions()
+        {
+            hoursRange.Visible = swHours.Checked;
+            cardExceptions.Height = swHours.Checked ? 284 : 224;
+            cardWarn.Top = cardExceptions.Bottom + 12;
+        }
+
+        /// <summary>Giá điện + công suất màn hình, mở từ tab Điện năng.</summary>
+        private void BuildPrice(Panel p)
+        {
+            AddBack(p, "Giá điện", PageEnergy);
+            int cw = W - 40;
+            CardPanel card = AddCard(p, 20, 64, cw, 128);
+            card.Separators.Add(64);
+            AddLabel(card, "Giá điện", Theme.F(15), Theme.Text, 16, 21, 200, 22);
+            stPrice = AddStepper(card, cw - 16 - 180, 14, 180);
             stPrice.Min = 500; stPrice.Max = 10000; stPrice.Step = 100;
             stPrice.Format = delegate(int v) { return v.ToString("N0", Vi) + " đ/kWh"; };
             stPrice.ValueChanged += delegate { if (!loading) { app.CurrentSettings.ElectricityPrice = stPrice.Value; app.SaveSettings(); } };
-            AddLabel(card2, "Công suất màn hình", Theme.F(15), Theme.Text, 16, 85, 200, 22);
-            stMonitor = AddStepper(card2, cw - 16 - 150, 78, 150);
+            AddLabel(card, "Công suất màn hình", Theme.F(15), Theme.Text, 16, 85, 200, 22);
+            stMonitor = AddStepper(card, cw - 16 - 150, 78, 150);
             stMonitor.Min = 0; stMonitor.Max = 300; stMonitor.Step = 1;
             stMonitor.Format = delegate(int v) { return v + " W"; };
             stMonitor.ValueChanged += delegate { if (!loading) { app.CurrentSettings.MonitorWatts = stMonitor.Value; app.SaveSettings(); } };
-
-            AddLabel(p, "Hẹn giờ tắt máy không bị ảnh hưởng bởi các tùy chọn trên.", Theme.F(13), Theme.Muted, 20, 598, W - 40, 20);
         }
 
         private Label Legend(CardPanel card, Color c, string name, int x, int y, out Label value)
@@ -604,7 +631,7 @@ namespace AutoShutdown
             RoundButton edit = AddButton(p, "Sửa giá điện", null, W - 20 - 132, 558, 132, 36);
             edit.Font = Theme.Semi(13);
             edit.Radius = 8;
-            edit.Click += delegate { ShowPage(PageAdvanced); };
+            edit.Click += delegate { ShowPage(PagePrice); };
         }
 
         private static string Hm(double secs)
@@ -654,8 +681,8 @@ namespace AutoShutdown
 
         private void BuildLog(Panel p)
         {
-            AddBack(p, "Nhật ký");
-            CardPanel host = AddCard(p, 20, 98, W - 40, 432);
+            AddBack(p, "Nhật ký", PageSettings);
+            CardPanel host = AddCard(p, 20, 64, W - 40, 466);
             txtLog = new TextBox();
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
@@ -664,7 +691,7 @@ namespace AutoShutdown
             txtLog.BackColor = Theme.Card;
             txtLog.ForeColor = Theme.Text2;
             txtLog.Font = new Font("Consolas", 12f, FontStyle.Regular, GraphicsUnit.Pixel);
-            txtLog.SetBounds(12, 12, W - 40 - 24, 432 - 24);
+            txtLog.SetBounds(12, 12, W - 40 - 24, 466 - 24);
             host.Controls.Add(txtLog);
 
             int bw = (W - 40 - 10) / 2;
@@ -687,11 +714,11 @@ namespace AutoShutdown
         public void ShowPage(int index)
         {
             if (index < 0 || index >= pages.Length) return;
-            if (index == PageSettings || index == PageAdvanced) LoadSettingsControls();
+            if (index == PageSettings || index == PageAdvanced || index == PageSleep || index == PagePrice) LoadSettingsControls();
             if (index == PageLog) LoadLog();
             if (index == PageSchedule) LoadScheduleControls();
             for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == index;
-            nav.SelectedIndex = index == PageEnergy ? 2 : (index >= PageSettings ? 3 : index);
+            nav.SelectedIndex = index == PageEnergy || index == PagePrice ? 2 : (index >= PageSettings ? 3 : index);
             RefreshStatus();
         }
 
@@ -702,20 +729,32 @@ namespace AutoShutdown
             try
             {
                 stTimeout.Value = s.TimeoutMinutes;
-                segAction.SelectedIndex = s.Action == IdleAction.Lock ? 2 : (s.Action == IdleAction.Shutdown ? 0 : 1);
                 try { swAuto.Checked = Settings.AutoStart; } catch { }
                 swPower.Checked = s.RespectPowerRequests;
                 txtExclude.Text = s.ExcludedProcesses;
                 swHours.Checked = s.UseActiveHours;
                 stFrom.Value = s.ActiveFromHour;
                 stTo.Value = s.ActiveToHour;
-                stFrom.Enabled = stTo.Enabled = s.UseActiveHours;
+                LayoutExceptions();
+                rowExceptions.Sub = ExceptionsSummary(s);
                 stWarn.Value = s.WarningSeconds;
                 stPrice.Value = s.ElectricityPrice;
                 stMonitor.Value = s.MonitorWatts;
             }
             finally { loading = false; }
             LoadHibernateControls();
+        }
+
+        /// <summary>Dòng tóm tắt dưới "Ngoại lệ và cảnh báo", vd "Không tắt khi xem video · báo trước 60 giây".</summary>
+        private static string ExceptionsSummary(Settings s)
+        {
+            string t = "";
+            if (s.RespectPowerRequests) t += "không tắt khi xem video · ";
+            int apps = s.ExcludedList().Length;
+            if (apps > 0) t += apps + " app · ";
+            if (s.UseActiveHours) t += s.ActiveFromHour.ToString("00") + ":00–" + s.ActiveToHour.ToString("00") + ":00 · ";
+            t += "báo trước " + s.WarningSeconds + " giây";
+            return char.ToUpper(t[0]) + t.Substring(1);
         }
 
         private void LoadScheduleControls()
@@ -749,7 +788,6 @@ namespace AutoShutdown
             Settings s = app.CurrentSettings;
             uint idleSec = Native.IdleMilliseconds() / 1000;
             long total = (long)s.TimeoutMinutes * 60;
-            string act = Settings.ActionText(s.Action);
 
             if (s.KeepAwake)
             {
@@ -788,7 +826,7 @@ namespace AutoShutdown
                 long left = Math.Max(0, total - idleSec);
                 ring.Progress = total > 0 ? Math.Min(1f, idleSec / (float)total) : 0;
                 ring.RingColor = Theme.Accent;
-                ring.TopText = act + " sau";
+                ring.TopText = "Tắt máy sau";
                 ring.Big = TrayApp.FormatSpan(left);
                 ring.BottomText = "nếu không dùng";
                 ring.BigColor = Theme.Text;
@@ -811,7 +849,7 @@ namespace AutoShutdown
             if (next.HasValue)
             {
                 long secs = (long)Math.Max(0, (next.Value - DateTime.Now).TotalSeconds);
-                bannerText = "Hẹn " + act.ToLower() + " lúc " + next.Value.ToString("HH:mm") +
+                bannerText = "Hẹn tắt máy lúc " + next.Value.ToString("HH:mm") +
                              (next.Value.Date != DateTime.Today ? " mai" : "") +
                              (app.NextScheduledIsDaily ? " (mỗi ngày)" : "") + " · còn " + HumanSpan(secs);
             }

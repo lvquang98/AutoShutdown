@@ -26,7 +26,7 @@ namespace AutoShutdown
         /// <param name="reason">Dòng tiêu đề, vd "Máy sắp tắt vì không có ai dùng".</param>
         /// <param name="cancelOnInput">true: động chuột/phím là hủy (chế độ không sử dụng).
         /// false: chỉ hủy bằng nút (hẹn giờ – người dùng có thể đang dùng máy).</param>
-        public WarningForm(int seconds, IdleAction action, bool isTest, string reason, bool cancelOnInput)
+        public WarningForm(int seconds, bool isTest, string reason, bool cancelOnInput)
         {
             this.cancelOnInput = cancelOnInput;
             total = remaining = seconds;
@@ -83,7 +83,7 @@ namespace AutoShutdown
             btnCancel.Click += delegate { Finish(Result.Cancelled); };
             Controls.Add(btnCancel);
 
-            RoundButton btnNow = new RoundButton(Settings.ActionText(action) + " ngay");
+            RoundButton btnNow = new RoundButton("Tắt máy ngay");
             btnNow.Border = Color.Empty;
             btnNow.Underline = true;
             btnNow.ForeColor = Theme.Muted;

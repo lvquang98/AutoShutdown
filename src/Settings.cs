@@ -6,14 +6,11 @@ using Microsoft.Win32;
 
 namespace AutoShutdown
 {
-    internal enum IdleAction { Shutdown, Sleep, Hibernate, Lock }
-
     internal sealed class Settings
     {
         public bool Enabled = true;
         public int TimeoutMinutes = 30;
         public int WarningSeconds = 60;
-        public IdleAction Action = IdleAction.Shutdown;
         public bool RespectPowerRequests = true;   // không tắt khi đang xem video / tải file...
         public string ExcludedProcesses = "";       // vd: obs64, steam (phân cách bằng dấu phẩy)
         public bool UseActiveHours = false;         // chỉ tự tắt trong khung giờ
@@ -92,9 +89,6 @@ namespace AutoShutdown
                 s.Enabled = GetBool(kv, "Enabled", s.Enabled);
                 s.TimeoutMinutes = Clamp(GetInt(kv, "TimeoutMinutes", s.TimeoutMinutes), 1, 1440);
                 s.WarningSeconds = Clamp(GetInt(kv, "WarningSeconds", s.WarningSeconds), 5, 600);
-                string act;
-                IdleAction parsed;
-                if (kv.TryGetValue("Action", out act) && Enum.TryParse(act, true, out parsed)) s.Action = parsed;
                 s.RespectPowerRequests = GetBool(kv, "RespectPowerRequests", s.RespectPowerRequests);
                 string ex;
                 if (kv.TryGetValue("ExcludedProcesses", out ex)) s.ExcludedProcesses = ex;
@@ -109,6 +103,18 @@ namespace AutoShutdown
                 s.MonitorWatts = Clamp(GetInt(kv, "MonitorWatts", s.MonitorWatts), 0, 300);
                 s.CpuMaxWatts = Clamp(GetInt(kv, "CpuMaxWatts", s.CpuMaxWatts), 15, 400);
                 s.HibernateMinutes = Clamp(GetInt(kv, "HibernateMinutes", s.HibernateMinutes), 15, 1440);
+
+                // Bản cũ cho chọn Ngủ / Ngủ đông / Khóa máy; nay app chỉ tắt máy. Máy đang đặt kiểu khác thì tắt
+                // phần tự động đi, để không bỗng dưng bị tắt máy sau khi cập nhật. Save() không ghi lại khóa này nữa.
+                string act;
+                if (kv.TryGetValue("Action", out act) && !act.Equals("Shutdown", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (s.Enabled || s.ScheduleDaily)
+                        Logger.Write("Bản mới chỉ còn tắt máy (trước đây đặt " + act + "), nên đã tắt phần tự động. Bật lại trong app nếu cần.");
+                    s.Enabled = false;
+                    s.ScheduleDaily = false;
+                    s.Save();
+                }
             }
             catch (Exception e)
             {
@@ -125,7 +131,6 @@ namespace AutoShutdown
             sb.AppendLine("Enabled=" + Enabled);
             sb.AppendLine("TimeoutMinutes=" + TimeoutMinutes);
             sb.AppendLine("WarningSeconds=" + WarningSeconds);
-            sb.AppendLine("Action=" + Action);
             sb.AppendLine("RespectPowerRequests=" + RespectPowerRequests);
             sb.AppendLine("ExcludedProcesses=" + ExcludedProcesses);
             sb.AppendLine("UseActiveHours=" + UseActiveHours);
@@ -162,29 +167,6 @@ namespace AutoShutdown
             if (ActiveFromHour == ActiveToHour) return true;
             if (ActiveFromHour < ActiveToHour) return h >= ActiveFromHour && h < ActiveToHour;
             return h >= ActiveFromHour || h < ActiveToHour; // khung qua nửa đêm, vd 23h -> 7h
-        }
-
-        public static string ActionText(IdleAction a)
-        {
-            switch (a)
-            {
-                case IdleAction.Sleep: return "Ngủ";
-                case IdleAction.Hibernate: return "Ngủ đông";
-                case IdleAction.Lock: return "Khóa máy";
-                default: return "Tắt máy";
-            }
-        }
-
-        /// <summary>Động từ ngắn: "Máy sắp ___".</summary>
-        public static string ActionVerb(IdleAction a)
-        {
-            switch (a)
-            {
-                case IdleAction.Sleep: return "ngủ";
-                case IdleAction.Hibernate: return "ngủ đông";
-                case IdleAction.Lock: return "khóa";
-                default: return "tắt";
-            }
         }
 
         // ---- Khởi động cùng Windows ----

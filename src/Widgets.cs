@@ -81,7 +81,7 @@ namespace AutoShutdown
             Color fore = Enabled ? ForeColor : Theme.Blend(ForeColor, BackColor, 0.4f);
             Font f = Underline ? new Font(Font, FontStyle.Underline) : Font;
             SizeF ts = g.MeasureString(Text, f);
-            float iconW = IconKind != null ? 18 + 8 : 0;
+            float iconW = IconKind == null ? 0 : (string.IsNullOrEmpty(Text) ? 18 : 18 + 8);
             float x = (Width - (ts.Width + iconW)) / 2f;
             if (IconKind != null)
                 Theme.Icon(g, IconKind, new RectangleF(x, (Height - 18) / 2f, 18, 18), fore);
@@ -396,22 +396,27 @@ namespace AutoShutdown
     }
 
     // ------------------------------------------------------------------ hàng bấm được (tiêu đề + mô tả + ›)
+    /// <summary>Đặt trong một CardPanel, giữa hai đường kẻ, nên không tự vẽ viền hay bo góc.</summary>
     internal sealed class RowButton : DarkControl
     {
-        public string Title = "", Sub = "";
+        private string sub = "";
+        public string Title = "";
+        public string Sub { get { return sub; } set { sub = value; Invalidate(); } }
 
         public RowButton() { Cursor = Cursors.Hand; }
 
         protected override void Draw(Graphics g)
         {
-            Theme.FillRound(g, Hover ? Theme.Lighten(Theme.Card, 0.04f) : Theme.Card, Theme.Line, new RectangleF(0, 0, Width, Height), 14);
+            if (Hover) g.Clear(Theme.Lighten(BackColor, 0.04f));
             using (Font ft = Theme.F(15))
             using (Font fs = Theme.F(13))
             using (SolidBrush bt = new SolidBrush(Theme.Text))
             using (SolidBrush bs = new SolidBrush(Theme.Muted))
+            using (StringFormat one = new StringFormat(StringFormatFlags.NoWrap))
             {
-                g.DrawString(Title, ft, bt, 16, 14);
-                g.DrawString(Sub, fs, bs, new RectangleF(16, 38, Width - 60, Height - 40));
+                one.Trimming = StringTrimming.EllipsisCharacter;
+                g.DrawString(Title, ft, bt, 15, 13);
+                g.DrawString(sub, fs, bs, new RectangleF(15, 37, Width - 60, 22), one);
             }
             Theme.Icon(g, "right", new RectangleF(Width - 34, (Height - 18) / 2f, 18, 18), Theme.Muted);
         }

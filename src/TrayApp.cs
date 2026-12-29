@@ -142,13 +142,13 @@ namespace AutoShutdown
             timer.Start();
 
             RefreshUi(0);
-            Logger.Write("Khởi động. Timeout=" + settings.TimeoutMinutes + " phút, hành động=" + settings.Action);
+            Logger.Write("Khởi động. Timeout=" + settings.TimeoutMinutes + " phút, tự tắt máy=" + (settings.Enabled ? "bật" : "tắt"));
 
             if (startHidden)
                 tray.ShowBalloonTip(3000, "AutoShutdown đang chạy",
                     (settings.KeepAwake
                         ? "Đang giữ máy chạy, máy sẽ không ngủ."
-                        : Settings.ActionText(settings.Action) + " sau " + settings.TimeoutMinutes + " phút không dùng.") +
+                        : (settings.Enabled ? "Tắt máy sau " + settings.TimeoutMinutes + " phút không dùng." : "Tự tắt máy đang tắt.")) +
                     " Bấm icon để mở.", ToolTipIcon.Info);
             else
                 ShowMain(AutoShutdown.MainForm.PageOverview);
@@ -190,7 +190,7 @@ namespace AutoShutdown
                 return;
             }
             lastBlockReason = null;
-            ShowWarningCore(false, "Máy sắp " + Settings.ActionVerb(settings.Action) + " vì không có ai dùng", true);
+            ShowWarningCore(false, "Máy sắp tắt vì không có ai dùng", true);
         }
 
         private string FindBlockReason()
@@ -231,7 +231,7 @@ namespace AutoShutdown
                     Logger.Write("Bỏ qua hẹn giờ " + at.ToString("HH:mm") + " vì máy ngủ/tắt lúc đó.");
                     return false;
                 }
-                ShowWarningCore(false, "Đến giờ hẹn " + Settings.ActionText(settings.Action).ToLower() + " (" + at.ToString("HH:mm") + ")", false);
+                ShowWarningCore(false, "Đến giờ hẹn tắt máy (" + at.ToString("HH:mm") + ")", false);
                 return true;
             }
             if (settings.ScheduleDaily && now >= nextDailyAt)
@@ -243,7 +243,7 @@ namespace AutoShutdown
                     Logger.Write("Bỏ qua hẹn giờ hằng ngày " + at.ToString("HH:mm") + " vì máy ngủ/tắt lúc đó.");
                     return false;
                 }
-                ShowWarningCore(false, "Đến giờ hẹn " + Settings.ActionText(settings.Action).ToLower() + " (" + at.ToString("HH:mm") + ")", false);
+                ShowWarningCore(false, "Đến giờ hẹn tắt máy (" + at.ToString("HH:mm") + ")", false);
                 return true;
             }
             return false;
@@ -258,9 +258,9 @@ namespace AutoShutdown
         public void ScheduleIn(int minutes)
         {
             oneShotAt = DateTime.Now.AddMinutes(minutes);
-            Logger.Write("Hẹn giờ: " + Settings.ActionText(settings.Action) + " lúc " + oneShotAt.Value.ToString("HH:mm dd/MM"));
+            Logger.Write("Hẹn giờ: Tắt máy lúc " + oneShotAt.Value.ToString("HH:mm dd/MM"));
             tray.ShowBalloonTip(2500, "Đã hẹn giờ",
-                Settings.ActionText(settings.Action) + " lúc " + oneShotAt.Value.ToString("HH:mm") + ".", ToolTipIcon.Info);
+                "Tắt máy lúc " + oneShotAt.Value.ToString("HH:mm") + ".", ToolTipIcon.Info);
             RefreshUi(Native.IdleMilliseconds());
         }
 
@@ -300,14 +300,13 @@ namespace AutoShutdown
 
         public void ShowWarning(bool isTest)
         {
-            ShowWarningCore(isTest, "Máy sắp " + Settings.ActionVerb(settings.Action) + " vì không có ai dùng", true);
+            ShowWarningCore(isTest, "Máy sắp tắt vì không có ai dùng", true);
         }
 
         private void ShowWarningCore(bool isTest, string reason, bool cancelOnInput)
         {
             if (warning != null) { warning.Activate(); return; }
-            IdleAction action = settings.Action;
-            warning = new WarningForm(settings.WarningSeconds, action, isTest, reason, cancelOnInput);
+            warning = new WarningForm(settings.WarningSeconds, isTest, reason, cancelOnInput);
             warning.Icon = iconOn;
             warning.Finished += delegate(WarningForm.Result r)
             {
@@ -319,41 +318,26 @@ namespace AutoShutdown
                 }
                 if (isTest)
                 {
-                    Logger.Write("[Thử] Hết giờ – sẽ " + Settings.ActionText(action) + " (không thực hiện).");
+                    Logger.Write("[Thử] Hết giờ – sẽ tắt máy (không thực hiện).");
                     tray.ShowBalloonTip(3000, "AutoShutdown", "Thử xong – máy không bị tắt.", ToolTipIcon.Info);
                     return;
                 }
                 waitingForUserReturn = true;
-                Execute(action);
+                ShutDownNow();
             };
             warning.Show();
         }
 
-        private void Execute(IdleAction action)
+        private void ShutDownNow()
         {
-            Logger.Write("Thực hiện: " + Settings.ActionText(action));
-            if (action != IdleAction.Lock) Energy.MarkPowerOff();
+            Logger.Write("Thực hiện: Tắt máy");
+            Energy.MarkPowerOff();
             try
             {
-                switch (action)
-                {
-                    case IdleAction.Shutdown:
-                        ProcessStartInfo psi = new ProcessStartInfo("shutdown.exe", "/s /t 0");
-                        psi.CreateNoWindow = true;
-                        psi.UseShellExecute = false;
-                        Process.Start(psi);
-                        break;
-                    case IdleAction.Sleep:
-                        Application.SetSuspendState(PowerState.Suspend, false, false);
-                        break;
-                    case IdleAction.Hibernate:
-                        if (!Application.SetSuspendState(PowerState.Hibernate, false, false))
-                            Logger.Write("Hibernate thất bại (có thể chưa bật: powercfg /hibernate on).");
-                        break;
-                    case IdleAction.Lock:
-                        Native.LockWorkStation();
-                        break;
-                }
+                ProcessStartInfo psi = new ProcessStartInfo("shutdown.exe", "/s /t 0");
+                psi.CreateNoWindow = true;
+                psi.UseShellExecute = false;
+                Process.Start(psi);
             }
             catch (Exception ex)
             {
@@ -444,7 +428,7 @@ namespace AutoShutdown
             {
                 long left = (long)settings.TimeoutMinutes * 60 - idleMs / 1000;
                 if (left < 0) left = 0;
-                state = Settings.ActionText(settings.Action) + " sau " + FormatSpan(left);
+                state = "Tắt máy sau " + FormatSpan(left);
             }
             miStatus.Text = state;
             miPause.Text = IsPaused ? "Tiếp tục ngay" : "Tạm dừng 1 giờ";
